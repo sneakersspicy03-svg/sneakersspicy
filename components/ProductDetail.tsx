@@ -125,6 +125,132 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
     window.open(waUrl, '_blank');
   };
 
+  // Zoom & Pan Interactive State
+  const [isZoomed, setIsZoomed] = useState(false);
+  const [zoomScale, setZoomScale] = useState(1.5); // Escala base 1.5x (scale-150)
+  const [panPosition, setPanPosition] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+
+  const lastTapRef = React.useRef<number>(0);
+  const initialTouchDistanceRef = React.useRef<number | null>(null);
+  const initialScaleRef = React.useRef<number>(1.5);
+  const isPinchingRef = React.useRef<boolean>(false);
+
+  // Reset zoom whenever product or activeImage changes
+  useEffect(() => {
+    setIsZoomed(false);
+    setZoomScale(1.5);
+    setPanPosition({ x: 0, y: 0 });
+  }, [activeImage, product]);
+
+  const toggleZoom = (targetX = 0, targetY = 0) => {
+    if (isZoomed || zoomScale > 1.6) {
+      setIsZoomed(false);
+      setZoomScale(1.5);
+      setPanPosition({ x: 0, y: 0 });
+    } else {
+      setIsZoomed(true);
+      setZoomScale(2.8);
+      const boundedX = Math.min(Math.max(-targetX * 0.3, -120), 120);
+      const boundedY = Math.min(Math.max(-targetY * 0.3, -120), 120);
+      setPanPosition({ x: boundedX, y: boundedY });
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2) {
+      isPinchingRef.current = true;
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      initialTouchDistanceRef.current = dist;
+      initialScaleRef.current = zoomScale;
+    } else if (e.touches.length === 1) {
+      isPinchingRef.current = false;
+      const touch = e.touches[0];
+      const now = Date.now();
+      const timeSinceLastTap = now - lastTapRef.current;
+
+      if (timeSinceLastTap < 300 && timeSinceLastTap > 0) {
+        e.preventDefault();
+        const rect = e.currentTarget.getBoundingClientRect();
+        const offsetX = touch.clientX - (rect.left + rect.width / 2);
+        const offsetY = touch.clientY - (rect.top + rect.height / 2);
+        toggleZoom(offsetX, offsetY);
+        lastTapRef.current = 0;
+        return;
+      }
+      lastTapRef.current = now;
+
+      if (isZoomed || zoomScale > 1.6) {
+        setIsDragging(true);
+        setDragStart({
+          x: touch.clientX - panPosition.x,
+          y: touch.clientY - panPosition.y
+        });
+      }
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2 && initialTouchDistanceRef.current) {
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      const ratio = dist / initialTouchDistanceRef.current;
+      const newScale = Math.min(Math.max(initialScaleRef.current * ratio, 1.4), 3.5);
+      setZoomScale(newScale);
+      setIsZoomed(newScale > 1.65);
+    } else if (e.touches.length === 1 && isDragging && (isZoomed || zoomScale > 1.6)) {
+      const touch = e.touches[0];
+      const maxPan = 180 * (zoomScale / 1.5);
+      const newX = Math.min(Math.max(touch.clientX - dragStart.x, -maxPan), maxPan);
+      const newY = Math.min(Math.max(touch.clientY - dragStart.y, -maxPan), maxPan);
+      setPanPosition({ x: newX, y: newY });
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length < 2) {
+      initialTouchDistanceRef.current = null;
+      isPinchingRef.current = false;
+    }
+    if (e.touches.length === 0) {
+      setIsDragging(false);
+      if (zoomScale <= 1.6) {
+        setIsZoomed(false);
+        setZoomScale(1.5);
+        setPanPosition({ x: 0, y: 0 });
+      }
+    }
+  };
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isZoomed || zoomScale > 1.6) {
+      setIsDragging(true);
+      setDragStart({
+        x: e.clientX - panPosition.x,
+        y: e.clientY - panPosition.y
+      });
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isDragging && (isZoomed || zoomScale > 1.6)) {
+      const maxPan = 180 * (zoomScale / 1.5);
+      const newX = Math.min(Math.max(e.clientX - dragStart.x, -maxPan), maxPan);
+      const newY = Math.min(Math.max(e.clientY - dragStart.y, -maxPan), maxPan);
+      setPanPosition({ x: newX, y: newY });
+    }
+  };
+
+  const handleMouseUp = () => {
+    setIsDragging(false);
+  };
+
   const isSportwear = product.category?.toLowerCase().includes('bermuda') || 
                       product.category?.toLowerCase().includes('licra') || 
                       product.category?.toLowerCase().includes('sportwear') || 
@@ -152,21 +278,77 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
           </svg>
         </button>
 
-        {/* Left Column: Image Gallery */}
-        <div className="w-full md:w-1/2 bg-black/80 flex flex-col shrink-0 border-b md:border-b-0 md:border-r border-white/10 p-3 sm:p-6 md:p-8 justify-between">
-          <div className="w-full h-72 sm:h-84 md:h-96 flex items-center justify-center overflow-hidden py-1">
+        {/* Left Column: Image Gallery & Interactive Zoom Viewer */}
+        <div className="w-full md:w-1/2 bg-black flex flex-col shrink-0 border-b md:border-b-0 md:border-r border-white/10 p-2 sm:p-4 md:p-6 justify-between relative select-none">
+          {/* Main Image Container - Wide Viewport (42vh minimum on mobile) */}
+          <div 
+            className={`w-full h-[42vh] sm:h-[380px] md:h-[420px] flex items-center justify-center relative overflow-hidden bg-black/60 rounded-2xl touch-none ${
+              isZoomed ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in'
+            }`}
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={handleMouseUp}
+            onDoubleClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const offsetX = e.clientX - (rect.left + rect.width / 2);
+              const offsetY = e.clientY - (rect.top + rect.height / 2);
+              toggleZoom(offsetX, offsetY);
+            }}
+          >
+            {/* Interactive Zoom Control / Badge */}
+            <div className="absolute top-3 left-3 z-10 flex items-center space-x-2">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleZoom();
+                }}
+                className={`px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider backdrop-blur-md transition-all flex items-center space-x-1.5 shadow-lg border active:scale-95 ${
+                  isZoomed 
+                    ? 'bg-red-600 text-white border-red-500 shadow-red-950/50 scale-105' 
+                    : 'bg-zinc-900/90 text-zinc-300 border-white/10 hover:border-white/30 hover:text-white'
+                }`}
+                title="Toca para alternar zoom táctil"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  {isZoomed ? (
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM13 10H7" />
+                  ) : (
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7" />
+                  )}
+                </svg>
+                <span>{isZoomed ? 'Zoom 2.8x' : 'Zoom 1.5x'}</span>
+              </button>
+
+              {!isZoomed && (
+                <span className="hidden sm:inline-block text-[9px] text-zinc-500 uppercase tracking-widest font-bold bg-black/50 px-2 py-1 rounded-md border border-white/5 backdrop-blur-sm">
+                  Doble toque para zoom
+                </span>
+              )}
+            </div>
+
+            {/* Main Shoe Image with scale-150 base and dynamic zoom */}
             <img 
               src={activeImage} 
               crossOrigin="anonymous"
               loading="eager"
-              className="max-h-full max-w-full w-full h-full object-contain transform scale-125 origin-center drop-shadow-2xl transition-transform duration-500 hover:scale-135" 
+              draggable={false}
+              className={`max-h-full max-w-full w-full h-full object-contain drop-shadow-2xl origin-center will-change-transform ${
+                isDragging || isPinchingRef.current ? 'transition-none' : 'transition-transform duration-300 ease-out'
+              }`}
+              style={{
+                transform: `translate3d(${panPosition.x}px, ${panPosition.y}px, 0) scale(${zoomScale})`
+              }}
               alt={product.name} 
             />
           </div>
 
-          {/* Thumbnails */}
+          {/* Thumbnails with scale-135 */}
           {galleryImages.length > 1 && (
-            <div className="flex items-center justify-center space-x-2 pt-4 overflow-x-auto no-scrollbar">
+            <div className="flex items-center justify-center space-x-2 pt-3 overflow-x-auto no-scrollbar">
               {galleryImages.map((img, i) => (
                 <button 
                   key={i} 
@@ -177,7 +359,12 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
                       : 'border-white/10 hover:border-white/30 opacity-60 hover:opacity-100'
                   }`}
                 >
-                  <img src={img.url} crossOrigin="anonymous" className="w-full h-full object-contain transform scale-125 origin-center transition-transform duration-300" alt="" />
+                  <img 
+                    src={img.url} 
+                    crossOrigin="anonymous" 
+                    className="w-full h-full scale-135 origin-center object-contain transition-transform duration-300" 
+                    alt="" 
+                  />
                 </button>
               ))}
             </div>

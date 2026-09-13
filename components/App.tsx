@@ -20,8 +20,8 @@ import DeveloperMode from './DeveloperMode';
 import AIConsultant from './AIConsultant';
 import AppUpdateModal, { AppUpdateInfo } from './AppUpdateModal';
 
-export const CURRENT_APP_VERSION = "2.2.5";
-export const CURRENT_VERSION_CODE = 10;
+export const CURRENT_APP_VERSION = "2.2.6";
+export const CURRENT_VERSION_CODE = 11;
 
 const App: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);

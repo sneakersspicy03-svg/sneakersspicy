@@ -41,7 +41,7 @@ export const StockXProductCard: React.FC<StockXProductCardProps> = ({
           src={product.image}
           alt={product.name}
           loading="lazy"
-          className="w-full h-full object-contain transform scale-125 origin-center drop-shadow-2xl transition-transform duration-300 group-hover:scale-135"
+          className="w-full h-full object-contain transform scale-130 origin-center drop-shadow-2xl transition-transform duration-300 group-hover:scale-140"
         />
         {isSoldOut && (
           <div className="absolute inset-0 bg-black/70 backdrop-blur-[1px] flex items-center justify-center">
