@@ -1,11 +1,11 @@
 {
-  "version": "2.2.6",
-  "versionCode": 11,
-  "downloadUrl": "https://raw.githubusercontent.com/sneakersspicy03-svg/sneakersspicy/app-mobile/sneakers-spicy-v2.2.6.apk",
-  "releaseDate": "2026-09-13",
-  "title": "Actualización Sneakers Spicy v2.2.6",
+  "version": "2.2.7",
+  "versionCode": 12,
+  "downloadUrl": "https://raw.githubusercontent.com/sneakersspicy03-svg/sneakersspicy/app-mobile/sneakers-spicy-v2.2.7.apk",
+  "releaseDate": "2026-12-19",
+  "title": "Actualización Sneakers Spicy v2.2.7",
   "changelog": [
-    "Zoom táctil interactivo (pinch-to-zoom y doble toque) y escala ampliada en visor de productos"
+    "Imágenes de productos más grandes en el catálogo y el detalle, con menos espacio vacío alrededor"
   ],
   "forceUpdate": false
 }
