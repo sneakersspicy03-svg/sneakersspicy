@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { Product, ProductImages, SportwearCategory, ProductCondition, BrandStock, Section, SizeInputType, BannerFormat } from '../types';
 import { doc, updateDoc, setDoc, collection, onSnapshot, query, where, deleteDoc } from 'firebase/firestore';
 import { syncService, db } from '../services/syncService';
+import UserStatistics from './UserStatistics';
 
 interface DeveloperModeProps {
   logo?: string | null;
@@ -22,8 +23,7 @@ interface DeveloperModeProps {
   isAuthorized: boolean;
   initialBrand?: string;
   initialType?: 'shoes' | 'sportwear' | 'socks';
-  onLoginSuccess: () => void;
-  onLogout: () => void;
+  onOpenProfile: () => void;
   onAddProduct: (p: Product) => Promise<void>;
   onUpdateProduct: (p: Product) => Promise<void>;
   onDeleteProduct: (id: string) => Promise<void>;
@@ -61,7 +61,7 @@ const DeveloperMode: React.FC<DeveloperModeProps> = ({
   logo, onUpdateLogo, whatsappTemplate, onUpdateWhatsAppTemplate,
   storeName = 'SNEAKERS SPICY', onUpdateStoreName,
   primaryColor = '#EF4444', onUpdatePrimaryColor,
-  isOpen, onClose, products, categories, tennisBrands, socksBrands, isAuthorized, initialBrand, initialType, onLoginSuccess, onLogout, onAddProduct, onUpdateProduct, onDeleteProduct, onToggleStock, 
+  isOpen, onClose, products, categories, tennisBrands, socksBrands, isAuthorized, initialBrand, initialType, onOpenProfile, onAddProduct, onUpdateProduct, onDeleteProduct, onToggleStock,
   onLoadTestData, onClearInventory, onClearBanners,
   onAddTennisBrand, onDeleteTennisBrand, onUpdateTennisBrand,
   onAddSocksBrand, onDeleteSocksBrand, onUpdateSocksBrand,
@@ -69,7 +69,7 @@ const DeveloperMode: React.FC<DeveloperModeProps> = ({
   onReorderTennis, onReorderSocks, onReorderCategory,
   sections, onAddSection, onUpdateSection, onDeleteSection, onReorderSections
 }) => {
-  const [activeTab, setActiveTab] = useState<'inventory' | 'add' | 'banners' | 'sections' | 'config'>('inventory');
+  const [activeTab, setActiveTab] = useState<'inventory' | 'add' | 'banners' | 'sections' | 'config' | 'users'>('inventory');
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   const [showAddSectionForm, setShowAddSectionForm] = useState(false);
   const [newSectionData, setNewSectionData] = useState<Omit<Section, 'id' | 'orderIndex'>>({
@@ -84,8 +84,6 @@ const DeveloperMode: React.FC<DeveloperModeProps> = ({
     }
   }, [activeTab, sections, selectedSectionId]);
   const [addType, setAddType] = useState<AddType>('shoes');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [sizesText, setSizesText] = useState(''); 
   const [selectedSportwearSizes, setSelectedSportwearSizes] = useState<string[]>([]);
   
@@ -156,7 +154,7 @@ const DeveloperMode: React.FC<DeveloperModeProps> = ({
     setSelectedSportwearSizes([]);
   };
 
-  const handleTabChange = (tab: 'inventory' | 'add' | 'banners' | 'sections' | 'config') => {
+  const handleTabChange = (tab: 'inventory' | 'add' | 'banners' | 'sections' | 'config' | 'users') => {
     if (tab === 'add' && activeTab !== 'add') {
       resetForm();
     }
@@ -232,11 +230,6 @@ const DeveloperMode: React.FC<DeveloperModeProps> = ({
       setActiveTab('add');
     }
   }, [isOpen, initialBrand, initialType]);
-
-  const handleLogin = () => {
-    if (email.trim().toLowerCase() === 'admin@spicy.com' && password.trim() === 'spicy2025') onLoginSuccess();
-    else alert('⚠️ Error: Credenciales incorrectas.');
-  };
 
   const handleSaveProduct = async () => {
     let finalSizes: (string | number)[] = [];
@@ -409,38 +402,37 @@ const DeveloperMode: React.FC<DeveloperModeProps> = ({
           </div>
         )}
 
-        <div className="sticky top-0 z-[160] px-4 md:px-10 py-5 border-b border-white/5 bg-zinc-900/80 backdrop-blur-xl flex items-center justify-between shrink-0">
-          <div className="flex items-center space-x-4 md:space-x-6 overflow-x-auto no-scrollbar">
+        <div className="sticky top-0 z-[160] px-3 sm:px-4 md:px-10 py-4 md:py-5 border-b border-white/5 bg-zinc-900/80 backdrop-blur-xl flex items-center justify-between shrink-0">
+          <div className="flex min-w-0 flex-1 items-center space-x-3 md:space-x-6">
             <h3 className="text-red-600 font-black italic text-lg md:text-2xl tracking-tighter shrink-0">MODO_DEV</h3>
             {isAuthorized && (
-              <div className="flex bg-black/50 p-1 rounded-xl border border-white/5 whitespace-nowrap">
-                <button onClick={() => handleTabChange('inventory')} className={`px-3 md:px-4 py-2 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'inventory' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>Stock</button>
-                <button onClick={() => handleTabChange('add')} className={`px-3 md:px-4 py-2 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'add' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>+ Nuevo</button>
-                <button onClick={() => handleTabChange('sections')} className={`px-3 md:px-4 py-2 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'sections' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>Secciones</button>
-                <button onClick={() => handleTabChange('banners')} className={`px-3 md:px-4 py-2 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'banners' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>Banners</button>
-                <button onClick={() => handleTabChange('config')} className={`px-3 md:px-4 py-2 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'config' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>⚙️</button>
+              <div className="min-w-0 flex-1 overflow-x-auto rounded-xl border border-white/5 bg-black/50 p-1 whitespace-nowrap no-scrollbar">
+                <div className="flex w-max">
+                  <button onClick={() => handleTabChange('inventory')} className={`min-h-11 px-3 md:px-4 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'inventory' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>Stock</button>
+                  <button onClick={() => handleTabChange('add')} className={`min-h-11 px-3 md:px-4 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'add' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>+ Nuevo</button>
+                  <button onClick={() => handleTabChange('sections')} className={`min-h-11 px-3 md:px-4 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'sections' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>Secciones</button>
+                  <button onClick={() => handleTabChange('banners')} className={`min-h-11 px-3 md:px-4 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'banners' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>Banners</button>
+                  <button onClick={() => handleTabChange('config')} className={`min-h-11 px-3 md:px-4 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'config' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>⚙️</button>
+                  <button onClick={() => handleTabChange('users')} className={`min-h-11 px-3 md:px-4 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'users' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>Usuarios &amp; Estadísticas</button>
+                </div>
               </div>
             )}
           </div>
-          <button onClick={onClose} className="p-3 bg-white/5 hover:bg-white/10 rounded-full transition-colors ml-4 focus:ring-2 focus:ring-red-600"><svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12" strokeWidth="2.5"/></svg></button>
+          <button onClick={onClose} aria-label="Cerrar modo desarrollador" className="ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/5 transition-colors hover:bg-white/10 focus:ring-2 focus:ring-red-600 md:ml-4"><svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6L18 18" strokeWidth="2.5"/></svg></button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 md:p-10 custom-scrollbar overscroll-contain">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4 md:p-10 custom-scrollbar overscroll-contain">
           {!isAuthorized ? (
-            <div className="max-w-sm mx-auto py-24 space-y-6 text-center">
-               <div className="mb-10">
-                  {logo ? (
-                    <img src={logo} alt="Logo" className="h-16 md:h-20 object-contain mx-auto" />
-                  ) : (
-                    <div className="text-red-600 font-black text-6xl italic">SP</div>
-                  )}
-               </div>
-               <div className="space-y-4">
-                  <input type="text" placeholder="USUARIO" className="w-full bg-zinc-900 border border-white/10 p-5 rounded-2xl text-xs font-bold text-white" onChange={e => setEmail(e.target.value)} value={email} />
-                  <input type="password" placeholder="CONTRASEÑA" className="w-full bg-zinc-900 border border-white/10 p-5 rounded-2xl text-xs font-bold text-white" onChange={e => setPassword(e.target.value)} value={password} onKeyDown={e => e.key === 'Enter' && handleLogin()} />
-               </div>
-               <button onClick={handleLogin} className="w-full bg-red-600 py-5 rounded-2xl font-black text-xs uppercase tracking-widest mt-6">ENTRAR</button>
+            <div className="mx-auto max-w-sm space-y-6 py-24 text-center">
+              <div className="mb-10">
+                {logo ? <img src={logo} alt="Logo" className="mx-auto h-16 object-contain md:h-20" /> : <div className="text-6xl font-black italic text-red-600">SP</div>}
+              </div>
+              <h4 className="text-xl font-black italic uppercase">Acceso reservado</h4>
+              <p className="text-xs leading-relaxed text-zinc-500">Inicia sesión con Google y solicita el rol de administrador para acceder al panel.</p>
+              <button onClick={onOpenProfile} className="mt-6 w-full rounded-2xl bg-red-600 py-4 text-xs font-black uppercase tracking-widest text-white transition-colors hover:bg-red-500">Mi Perfil</button>
             </div>
+          ) : activeTab === 'users' ? (
+            <UserStatistics />
           ) : activeTab === 'add' ? (
             <div className="max-w-6xl mx-auto space-y-12 pb-20 animate-fade-in">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-white/5 pb-8">

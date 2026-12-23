@@ -1,8 +1,67 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasAdminRole(profile) {
+      let roles = ['admin', 'Admin', 'ADMIN', 'administrator', 'Administrator', 'ADMINISTRATOR', 'administrador', 'Administrador', 'ADMINISTRADOR'];
+      return profile.get('role', '') in roles
+          || profile.get('rol', '') in roles
+          || profile.get('userRole', '') in roles;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && hasAdminRole(get(/databases/$(database)/documents/users/$(request.auth.uid)).data);
+    }
+
+    match /productos/{productId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /banners/{bannerId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /sections/{sectionId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /ajustes/{documentId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isAdmin() || (isAuthenticated() && request.auth.uid == userId);
+      allow list: if isAdmin();
+      allow create: if isAuthenticated()
+          && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly([
+            'email', 'displayName', 'photoURL', 'role', 'preferredBrands', 'preferredSize', 'phoneNumber', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.get('role', 'user') == 'user';
+      allow update: if isAdmin() || (
+          isAuthenticated()
+          && request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'email', 'displayName', 'photoURL', 'preferredBrands', 'preferredSize', 'phoneNumber', 'updatedAt'
+          ])
+          && request.resource.data.get('role', null) == resource.data.get('role', null)
+          && request.resource.data.get('rol', null) == resource.data.get('rol', null)
+          && request.resource.data.get('userRole', null) == resource.data.get('userRole', null)
+      );
+      allow delete: if isAdmin();
+    }
+
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
     }
   }
 }

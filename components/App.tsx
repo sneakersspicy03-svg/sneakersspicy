@@ -3,6 +3,9 @@ import { PRODUCTS, TENNIS_BRANDS, SOCKS_BRANDS, SPORTWEAR_CATEGORIES } from '../
 import { Product, CartItem, BrandStock, FilterState, SportwearCategory, Section } from '../types';
 import { syncService, GlobalState, db } from '../services/syncService';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { auth, ensureUserProfile, getUserRole, readUserProfile, signInWithApple, signInWithGoogle, signOutUser, updateUserPreferences, UserProfile } from '../services/authService';
+import { areSizesEquivalent } from '../services/sizeUtils.js';
 import Header from './Header';
 // ... rest of imports
 import Hero from './Hero';
@@ -14,6 +17,7 @@ import Cart from './Cart';
 import TermsAndConditions from './TermsAndConditions';
 import DeveloperMode from './DeveloperMode';
 import AIConsultant from './AIConsultant';
+import ProfileModal from './ProfileModal';
 
 const isShoeProduct = (p: Product) => {
   const c = String(p.category || '').toLowerCase();
@@ -50,8 +54,15 @@ const App: React.FC = () => {
   const [isTermsOpen, setIsTermsOpen] = useState(false);
   const [isAIExpertOpen, setIsAIExpertOpen] = useState(false);
   const [isDevMode, setIsDevMode] = useState(false); 
-  const [isAdminAuthorized, setIsAdminAuthorized] = useState(false);
   const [isDevPanelOpen, setIsDevPanelOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [currentUserProfile, setCurrentUserProfile] = useState<UserProfile | null>(null);
+  const [appleEmailUser, setAppleEmailUser] = useState<User | null>(null);
+  const [appleEmail, setAppleEmail] = useState('');
+  const [appleEmailError, setAppleEmailError] = useState('');
+  const [isSavingAppleEmail, setIsSavingAppleEmail] = useState(false);
+  const isAdminAuthorized = getUserRole(currentUserProfile) === 'admin';
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeBrand, setActiveBrand] = useState<BrandStock | null>(TENNIS_BRANDS[0]);
 
@@ -62,6 +73,81 @@ const App: React.FC = () => {
   const [whatsappTemplate, setWhatsappTemplate] = useState<string>('¡Hola! Quiero confirmar el siguiente pedido:\n\n[DETALLES]\n\n• TOTAL FINAL: [TOTAL]\n\n¿Tienen disponibilidad para entrega hoy?');
   const [storeName, setStoreName] = useState<string>('SNEAKERS SPICY');
   const [primaryColor, setPrimaryColor] = useState<string>('#EF4444');
+
+  useEffect(() => {
+    let isMounted = true;
+    let authChangeId = 0;
+    const unsubscribe = onAuthStateChanged(auth, async user => {
+      const currentChangeId = ++authChangeId;
+      if (isMounted) setIsAuthLoading(true);
+
+      if (!user) {
+        if (isMounted) {
+          setCurrentUserProfile(null);
+          setAppleEmailUser(null);
+          setAppleEmail('');
+          setAppleEmailError('');
+          setIsAuthLoading(false);
+        }
+        return;
+      }
+
+      const fallbackProfile: UserProfile = {
+        uid: user.uid,
+        email: user.email || '',
+        displayName: user.displayName || '',
+        photoURL: user.photoURL || '',
+        role: 'user',
+      };
+      const needsAppleEmail = user.providerData.some(provider => provider.providerId === 'apple.com') && !user.email?.trim();
+      if (isMounted) {
+        setCurrentUserProfile(needsAppleEmail ? null : fallbackProfile);
+        setAppleEmailUser(null);
+        setAppleEmailError('');
+      }
+
+      try {
+        if (needsAppleEmail) {
+          let existingProfile: UserProfile | null = null;
+          try {
+            existingProfile = await readUserProfile(user.uid);
+          } catch (error) {
+            console.error('Error checking stored Apple profile email:', error);
+          }
+          if (!isMounted || currentChangeId !== authChangeId) return;
+          if (!existingProfile?.email?.trim()) {
+            setAppleEmailUser(user);
+            setAppleEmail('');
+            return;
+          }
+        }
+
+        const profile = await ensureUserProfile(user);
+        if (isMounted && currentChangeId === authChangeId) setCurrentUserProfile(profile);
+      } catch (error) {
+        console.error('Error loading user profile:', error);
+        if (isMounted && currentChangeId === authChangeId) {
+          if (needsAppleEmail) {
+            setAppleEmailUser(user);
+            setCurrentUserProfile(null);
+          } else {
+            setCurrentUserProfile(fallbackProfile);
+          }
+        }
+      } finally {
+        if (isMounted && currentChangeId === authChangeId) setIsAuthLoading(false);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAdminAuthorized) setIsDevMode(false);
+  }, [isAdminAuthorized]);
 
   useEffect(() => {
     document.documentElement.style.setProperty('--primary-color', primaryColor);
@@ -288,13 +374,13 @@ const App: React.FC = () => {
 
       // 3. Coincidencia de Talla (Flexible e insensible a mayúsculas)
       if (filters.size) {
-        const targetSize = String(filters.size).trim().toUpperCase();
         const rawSizes = Array.isArray(p.availableSizes) 
           ? p.availableSizes 
           : (Array.isArray((p as any).sizes) ? (p as any).sizes : (typeof p.availableSizes === 'string' ? (p.availableSizes as string).split(',') : []));
-        const soldOuts = ((p.soldOutSizes || (p as any).agotadas || []) as any[]).map(s => String(s).trim().toUpperCase());
+        const soldOuts = (p.soldOutSizes || (p as any).agotadas || []) as any[];
         
-        const hasSize = (rawSizes as any[]).some((s: any) => String(s).trim().toUpperCase() === targetSize && !soldOuts.includes(targetSize));
+        const hasSize = (rawSizes as any[]).some((size: any) => areSizesEquivalent(size, filters.size)
+          && !soldOuts.some((soldOut: any) => areSizesEquivalent(size, soldOut)));
         if (!hasSize) return false;
       }
 
@@ -327,6 +413,40 @@ const App: React.FC = () => {
     setTimeout(() => setIsCartOpen(true), 50);
   };
 
+  const handleAppleEmailSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const email = appleEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setAppleEmailError('Ingresa un correo electrónico válido.');
+      return;
+    }
+    if (!appleEmailUser) return;
+
+    setIsSavingAppleEmail(true);
+    setAppleEmailError('');
+    try {
+      const profile = await ensureUserProfile(appleEmailUser, email);
+      setCurrentUserProfile(profile);
+      setAppleEmailUser(null);
+      setAppleEmail('');
+    } catch (error) {
+      console.error('Error saving Apple profile email:', error);
+      setAppleEmailError('No se pudo guardar el correo. Comprueba tu conexión e inténtalo de nuevo.');
+    } finally {
+      setIsSavingAppleEmail(false);
+    }
+  };
+
+  const handleCancelAppleEmail = async () => {
+    setAppleEmailError('');
+    try {
+      await signOutUser();
+    } catch (error) {
+      console.error('Error cancelling Apple sign-in:', error);
+      setAppleEmailError('No se pudo cerrar la sesión. Inténtalo de nuevo.');
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="min-h-screen bg-black flex flex-col items-center justify-center space-y-8 text-center p-10">
@@ -349,6 +469,7 @@ const App: React.FC = () => {
       <Header 
         logo={customLogo} cartCount={cartItems.reduce((acc, item) => acc + item.quantity, 0)} 
         onOpenCart={() => setIsCartOpen(true)} onOpenTerms={() => setIsTermsOpen(true)} onOpenDev={() => setIsDevPanelOpen(true)}
+        onOpenProfile={() => setIsProfileOpen(true)} profileName={currentUserProfile?.displayName} profilePhotoURL={currentUserProfile?.photoURL}
         onHome={() => { setFilters({ brand: null, size: null, category: null }); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
         isDevMode={isDevMode} isAdminAuthorized={isAdminAuthorized} onToggleDevMode={() => setIsDevMode(!isDevMode)}
         storeName={storeName}
@@ -539,7 +660,7 @@ const App: React.FC = () => {
         products={currentProducts} categories={currentCategories} tennisBrands={tennisBrands} socksBrands={socksBrands}
         sections={currentSections}
         isAuthorized={isAdminAuthorized} initialBrand={initialDevBrand} initialType={initialDevType}
-        onLoginSuccess={() => { setIsAdminAuthorized(true); setIsDevMode(true); }}
+        onOpenProfile={() => setIsProfileOpen(true)}
         onAddProduct={async np => { 
           const updated = [np, ...currentProducts];
           setCurrentProducts(updated);
@@ -647,7 +768,6 @@ const App: React.FC = () => {
           setCurrentProducts(updated); 
           await publishState({ products: updated }); 
         }}
-        onLogout={() => { setIsAdminAuthorized(false); setIsDevMode(false); }}
         onLoadTestData={async () => {
           const cloudState = await syncService.fetchState();
           if (cloudState) {
@@ -677,6 +797,56 @@ const App: React.FC = () => {
           }
         }}
       />
+      <ProfileModal
+        isOpen={isProfileOpen}
+        isLoading={isAuthLoading}
+        profile={currentUserProfile}
+        onClose={() => setIsProfileOpen(false)}
+        onSignIn={signInWithGoogle}
+        onSignInApple={signInWithApple}
+        onSignOut={signOutUser}
+        onSavePreferences={async preferences => {
+          if (!currentUserProfile) throw new Error('No hay una sesión activa.');
+          const uid = currentUserProfile.uid;
+          await updateUserPreferences(uid, preferences);
+          setCurrentUserProfile(profile => profile?.uid === uid ? { ...profile, ...preferences } : profile);
+        }}
+      />
+      {appleEmailUser && (
+        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4" role="presentation">
+          <div className="absolute inset-0 bg-black/85 backdrop-blur-md" />
+          <section role="dialog" aria-modal="true" aria-labelledby="apple-email-title" className="relative w-full max-w-sm rounded-3xl border border-white/10 bg-zinc-950 p-6 text-white shadow-2xl sm:p-8">
+            <span className="text-[9px] font-black uppercase tracking-[0.3em] text-red-500">SNEAKERS SPICY</span>
+            <h2 id="apple-email-title" className="mt-2 text-xl font-black italic uppercase">Completa tu perfil</h2>
+            <p className="mt-3 text-xs leading-relaxed text-zinc-400">Apple no compartió un correo para esta cuenta. Ingresa uno válido para continuar y guardar tu perfil.</p>
+            <form onSubmit={handleAppleEmailSubmit} className="mt-6 space-y-4">
+              <label htmlFor="apple-profile-email" className="block text-[10px] font-black uppercase tracking-widest text-zinc-400">Correo electrónico</label>
+              <input
+                id="apple-profile-email"
+                type="email"
+                autoComplete="email"
+                required
+                value={appleEmail}
+                onChange={event => {
+                  setAppleEmail(event.target.value);
+                  setAppleEmailError('');
+                }}
+                placeholder="tu@correo.com"
+                disabled={isSavingAppleEmail}
+                aria-invalid={Boolean(appleEmailError)}
+                className="min-h-12 w-full rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-sm text-white outline-none placeholder:text-zinc-600 focus:border-red-600 disabled:opacity-60"
+              />
+              {appleEmailError && <p role="alert" className="text-xs text-red-400">{appleEmailError}</p>}
+              <button type="submit" disabled={isSavingAppleEmail} className="min-h-12 w-full rounded-xl bg-red-600 px-4 py-3 text-[10px] font-black uppercase tracking-widest transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-60">
+                {isSavingAppleEmail ? 'Guardando…' : 'Continuar'}
+              </button>
+              <button type="button" onClick={handleCancelAppleEmail} disabled={isSavingAppleEmail} className="min-h-11 w-full rounded-xl border border-white/10 px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-400 transition-colors hover:text-white disabled:opacity-60">
+                Cancelar y cerrar sesión
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
     </div>
   );
 };

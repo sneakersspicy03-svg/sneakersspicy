@@ -1,5 +1,6 @@
 import React from 'react';
 import { SportwearCategory, Product } from '../types';
+import { areSizesEquivalent, normalizeShoeSize } from '../services/sizeUtils.js';
 
 interface SportwearProps {
   categories: SportwearCategory[];
@@ -97,18 +98,21 @@ export const Sportwear: React.FC<SportwearProps> = ({
                 const rawSizes: (string | number)[] = Array.isArray(p.availableSizes) 
                   ? p.availableSizes 
                   : (Array.isArray((p as any).sizes) ? (p as any).sizes : (typeof p.availableSizes === 'string' ? (p.availableSizes as string).split(',') : []));
-                const soldOuts = ((p.soldOutSizes || (p as any).agotadas || []) as any[]).map(String);
-                return rawSizes.map(s => String(s).trim()).filter(s => s && !soldOuts.includes(s));
+                const soldOuts = (p.soldOutSizes || (p as any).agotadas || []) as any[];
+                return rawSizes
+                  .filter(size => !soldOuts.some(soldOut => areSizesEquivalent(size, soldOut)))
+                  .map(normalizeShoeSize)
+                  .filter((size): size is NonNullable<typeof size> => Boolean(size));
               });
 
               // Ordenar tallas lógicamente en formato de ropa
-              const dynamicSizes = Array.from(new Set(allAvailableSizes)).sort((a, b) => {
-                const idxA = CLOTHING_SIZE_ORDER.indexOf(String(a).toUpperCase());
-                const idxB = CLOTHING_SIZE_ORDER.indexOf(String(b).toUpperCase());
+              const dynamicSizes = Array.from(new Map(allAvailableSizes.map(size => [size.key, size] as const)).values()).sort((a, b) => {
+                const idxA = CLOTHING_SIZE_ORDER.indexOf(a.label.toUpperCase());
+                const idxB = CLOTHING_SIZE_ORDER.indexOf(b.label.toUpperCase());
                 if (idxA !== -1 && idxB !== -1) return idxA - idxB;
                 if (idxA !== -1) return -1;
                 if (idxB !== -1) return 1;
-                return String(a).localeCompare(String(b), undefined, { numeric: true });
+                return a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' });
               });
 
               const formatClass = cat.format === 'vertical' ? 'aspect-[9/16]' : cat.format === 'rectangular' ? 'aspect-[21/9] lg:col-span-2' : 'aspect-video';
@@ -157,14 +161,14 @@ export const Sportwear: React.FC<SportwearProps> = ({
                           <div className="grid grid-cols-3 gap-3">
                             {dynamicSizes.map(size => (
                               <button 
-                                key={size} 
+                                key={size.key}
                                 onClick={(e) => { 
                                   e.stopPropagation(); 
-                                  onSelectSize?.(targetBrand, String(size), targetCategory); 
+                                  onSelectSize?.(targetBrand, size.label, targetCategory);
                                 }} 
                                 className="aspect-square rounded-2xl border border-white/10 flex items-center justify-center bg-white/5 hover:bg-red-600 hover:text-white transition-all text-sm font-black italic shadow-lg"
                               >
-                                {size}
+                                {size.label}
                               </button>
                             ))}
                             {isDevMode && (

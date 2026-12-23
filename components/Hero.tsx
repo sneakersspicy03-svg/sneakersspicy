@@ -1,6 +1,7 @@
 
 import React from 'react';
 import { BrandStock, Product } from '../types';
+import { areSizesEquivalent, normalizeShoeSize } from '../services/sizeUtils.js';
 
 interface HeroProps {
   brands: BrandStock[];
@@ -63,10 +64,14 @@ const Hero: React.FC<HeroProps> = ({
                 return matchesBrand && isShoe && isAvailable;
               });
               const allSizes = brandProducts.flatMap(p => {
-                const soldOuts = (p.soldOutSizes || []).map(String);
-                return (p.availableSizes || []).filter(s => !soldOuts.includes(String(s)));
+                const soldOuts = p.soldOutSizes || [];
+                return (p.availableSizes || [])
+                  .filter(size => !soldOuts.some(soldOut => areSizesEquivalent(size, soldOut)))
+                  .map(normalizeShoeSize)
+                  .filter((size): size is NonNullable<typeof size> => Boolean(size));
               });
-              const dynamicSizes = Array.from(new Set(allSizes)).sort((a, b) => Number(a) - Number(b));
+              const dynamicSizes = Array.from(new Map(allSizes.map(size => [size.key, size] as const)).values())
+                .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' }));
 
               const formatClass = brand.format === 'vertical' ? 'aspect-[9/16]' : brand.format === 'rectangular' ? 'aspect-[21/9] lg:col-span-2' : 'aspect-video';
 
@@ -97,11 +102,11 @@ const Hero: React.FC<HeroProps> = ({
                       <div className="grid grid-cols-4 gap-2 w-full mx-auto relative">
                         {dynamicSizes.map(size => (
                           <button 
-                            key={size}
-                            onClick={(e) => { e.stopPropagation(); onSelectSize?.(brand.name, size, 'Calzado'); }}
+                            key={size.key}
+                            onClick={(e) => { e.stopPropagation(); onSelectSize?.(brand.name, size.label, 'Calzado'); }}
                             className="aspect-square rounded-xl border border-white/10 flex items-center justify-center bg-white/5 hover:bg-red-600 hover:text-white hover:border-red-600 transition-all text-[11px] font-black italic z-10"
                           >
-                            {size}
+                            {size.label}
                           </button>
                         ))}
                         {isDevMode && (

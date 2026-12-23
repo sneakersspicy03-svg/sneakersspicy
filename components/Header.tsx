@@ -7,10 +7,13 @@ interface HeaderProps {
   onOpenCart: () => void;
   onOpenTerms: () => void;
   onOpenDev: () => void;
+  onOpenProfile: () => void;
   onHome: () => void;
   isDevMode?: boolean;
   isAdminAuthorized?: boolean;
   onToggleDevMode?: () => void;
+  profileName?: string | null;
+  profilePhotoURL?: string | null;
   storeName?: string;
 }
 
@@ -20,10 +23,13 @@ const Header: React.FC<HeaderProps> = ({
   onOpenCart, 
   onOpenTerms, 
   onOpenDev, 
+  onOpenProfile,
   onHome,
   isDevMode = false,
   isAdminAuthorized = false,
   onToggleDevMode,
+  profileName,
+  profilePhotoURL,
   storeName = 'SNEAKERS SPICY'
 }) => {
   const words = storeName.trim().split(/\s+/);
@@ -91,6 +97,21 @@ const Header: React.FC<HeaderProps> = ({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
           </svg>
           <span className="hidden sm:inline">Términos</span>
+        </button>
+
+        <button
+          onClick={onOpenProfile}
+          aria-label="Mi Perfil"
+          title={profileName || 'Mi Perfil'}
+          className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-zinc-900 text-zinc-300 transition-all hover:border-red-500/50 hover:text-white"
+        >
+          {profilePhotoURL ? (
+            <img src={profilePhotoURL} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM4 20a8 8 0 0116 0" />
+            </svg>
+          )}
         </button>
 
         <button onClick={onOpenCart} className="relative p-2.5 bg-zinc-900 hover:bg-zinc-800 rounded-xl transition-all border border-white/5 group">
