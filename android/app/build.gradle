@@ -1,4 +1,21 @@
+import java.util.Properties
+
 apply plugin: 'com.android.application'
+
+def releaseKeystoreProperties = new Properties()
+def releaseKeystorePropertiesFile = rootProject.file('app/keystore.properties')
+if (releaseKeystorePropertiesFile.exists()) {
+    releaseKeystorePropertiesFile.withInputStream { releaseKeystoreProperties.load(it) }
+}
+
+if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('assemblerelease') } &&
+        (!releaseKeystorePropertiesFile.exists() ||
+                !releaseKeystoreProperties.getProperty('storePassword') ||
+                !releaseKeystoreProperties.getProperty('keyPassword') ||
+                !releaseKeystoreProperties.getProperty('keyAlias') ||
+                !releaseKeystoreProperties.getProperty('storeFile'))) {
+    throw new GradleException('Release signing is not configured. Add android/app/keystore.properties with the required signing values.')
+}
 
 android {
     namespace = "com.sneakersspicy.app"
@@ -7,8 +24,8 @@ android {
         applicationId "com.sneakersspicy.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 11
-        versionName "2.2.6"
+        versionCode 13
+        versionName "2.2.8"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +33,17 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!*.apk'
         }
     }
+    signingConfigs {
+        release {
+            storeFile file(releaseKeystoreProperties.getProperty('storeFile', 'release-key.keystore'))
+            storePassword releaseKeystoreProperties.getProperty('storePassword', '')
+            keyAlias releaseKeystoreProperties.getProperty('keyAlias', 'sneakers-spicy-release')
+            keyPassword releaseKeystoreProperties.getProperty('keyPassword', '')
+        }
+    }
     buildTypes {
         release {
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

@@ -34,3 +34,8 @@ old_constants*.ts
 .env
 .env.local
 .env.*.local
+
+# Android release signing credentials
+android/app/*.keystore
+android/app/*.jks
+android/app/keystore.properties
