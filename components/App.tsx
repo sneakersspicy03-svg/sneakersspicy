@@ -3,7 +3,10 @@ import { PRODUCTS, TENNIS_BRANDS, SOCKS_BRANDS, SPORTWEAR_CATEGORIES } from '../
 import { Product, CartItem, BrandStock, FilterState, SportwearCategory, Section, isProductInBanner } from '../types';
 import { syncService, GlobalState, db } from '../services/syncService';
 import { collection, onSnapshot, doc } from 'firebase/firestore';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import { App as CapApp } from '@capacitor/app';
+import { auth, ensureUserProfile, getUserRole, readUserProfile, signInWithApple, signInWithGoogle, signOutUser, updateUserPreferences, UserProfile } from '../services/authService';
+import ProfileModal from './ProfileModal';
 import { isBannerForCategory } from '../services/categoryUtils';
 
 import Header from './Header';
@@ -20,8 +23,8 @@ import DeveloperMode from './DeveloperMode';
 import AIConsultant from './AIConsultant';
 import AppUpdateModal, { AppUpdateInfo } from './AppUpdateModal';
 
-export const CURRENT_APP_VERSION = "2.2.8";
-export const CURRENT_VERSION_CODE = 13;
+export const CURRENT_APP_VERSION = "2.2.9";
+export const CURRENT_VERSION_CODE = 14;
 
 const App: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
@@ -60,8 +63,15 @@ const App: React.FC = () => {
   const [isTermsOpen, setIsTermsOpen] = useState(false);
   const [isAIExpertOpen, setIsAIExpertOpen] = useState(false);
   const [isDevMode, setIsDevMode] = useState(false); 
-  const [isAdminAuthorized, setIsAdminAuthorized] = useState(false);
   const [isDevPanelOpen, setIsDevPanelOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [currentUserProfile, setCurrentUserProfile] = useState<UserProfile | null>(null);
+  const [appleEmailUser, setAppleEmailUser] = useState<User | null>(null);
+  const [appleEmail, setAppleEmail] = useState('');
+  const [appleEmailError, setAppleEmailError] = useState('');
+  const [isSavingAppleEmail, setIsSavingAppleEmail] = useState(false);
+  const isAdminAuthorized = getUserRole(currentUserProfile) === 'admin';
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeBrand, setActiveBrand] = useState<BrandStock | null>(null);
 
@@ -145,6 +155,82 @@ const App: React.FC = () => {
     };
     loadUniversalState();
   }, []);
+
+  // Auth state
+  useEffect(() => {
+    let isMounted = true;
+    let authChangeId = 0;
+    const unsubscribe = onAuthStateChanged(auth, async user => {
+      const currentChangeId = ++authChangeId;
+      if (isMounted) setIsAuthLoading(true);
+
+      if (!user) {
+        if (isMounted) {
+          setCurrentUserProfile(null);
+          setAppleEmailUser(null);
+          setAppleEmail('');
+          setAppleEmailError('');
+          setIsAuthLoading(false);
+        }
+        return;
+      }
+
+      const fallbackProfile: UserProfile = {
+        uid: user.uid,
+        email: user.email || '',
+        displayName: user.displayName || '',
+        photoURL: user.photoURL || '',
+        role: 'user',
+      };
+      const needsAppleEmail = user.providerData.some(provider => provider.providerId === 'apple.com') && !user.email?.trim();
+      if (isMounted) {
+        setCurrentUserProfile(needsAppleEmail ? null : fallbackProfile);
+        setAppleEmailUser(null);
+        setAppleEmailError('');
+      }
+
+      try {
+        if (needsAppleEmail) {
+          let existingProfile: UserProfile | null = null;
+          try {
+            existingProfile = await readUserProfile(user.uid);
+          } catch (error) {
+            console.error('Error checking stored Apple profile email:', error);
+          }
+          if (!isMounted || currentChangeId !== authChangeId) return;
+          if (!existingProfile?.email?.trim()) {
+            setAppleEmailUser(user);
+            setAppleEmail('');
+            return;
+          }
+        }
+
+        const profile = await ensureUserProfile(user);
+        if (isMounted && currentChangeId === authChangeId) setCurrentUserProfile(profile);
+      } catch (error) {
+        console.error('Error loading user profile:', error);
+        if (isMounted && currentChangeId === authChangeId) {
+          if (needsAppleEmail) {
+            setAppleEmailUser(user);
+            setCurrentUserProfile(null);
+          } else {
+            setCurrentUserProfile(fallbackProfile);
+          }
+        }
+      } finally {
+        if (isMounted && currentChangeId === authChangeId) setIsAuthLoading(false);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAdminAuthorized) setIsDevMode(false);
+  }, [isAdminAuthorized]);
 
   // Check for Remote App Updates (Firestore Realtime + Multi-Endpoint Fallbacks)
   useEffect(() => {
@@ -563,6 +649,51 @@ const App: React.FC = () => {
     setIsDevPanelOpen(true);
   };
 
+  const handleOpenProfile = () => {
+    try { window.history.pushState({ appNav: true }, ''); } catch (e) {}
+    setIsProfileOpen(true);
+  };
+
+  const handleSignIn = async () => {
+    await signInWithGoogle();
+  };
+
+  const handleSignInApple = async () => {
+    await signInWithApple();
+  };
+
+  const handleSignOut = async () => {
+    await signOutUser();
+  };
+
+  const handleSavePreferences = async (preferences: { preferredBrands: string; preferredSize: string; phoneNumber: string }) => {
+    if (!currentUserProfile?.uid) throw new Error('No hay sesión activa.');
+    await updateUserPreferences(currentUserProfile.uid, {
+      preferredBrands: preferences.preferredBrands,
+      preferredSize: preferences.preferredSize,
+      phoneNumber: preferences.phoneNumber,
+    });
+    const updatedProfile = await readUserProfile(currentUserProfile.uid);
+    if (updatedProfile) setCurrentUserProfile(updatedProfile);
+  };
+
+  const handleSaveAppleEmail = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!appleEmailUser) return;
+    setIsSavingAppleEmail(true);
+    setAppleEmailError('');
+    try {
+      const profile = await ensureUserProfile(appleEmailUser, appleEmail);
+      setCurrentUserProfile(profile);
+      setAppleEmailUser(null);
+      setAppleEmail('');
+    } catch (error) {
+      setAppleEmailError('No se pudo guardar el correo. Inténtalo de nuevo.');
+    } finally {
+      setIsSavingAppleEmail(false);
+    }
+  };
+
   const handleOpenAI = () => {
     try { window.history.pushState({ appNav: true }, ''); } catch (e) {}
     setIsAIExpertOpen(true);
@@ -635,10 +766,13 @@ const App: React.FC = () => {
         onOpenWishlist={handleOpenWishlist}
         onOpenTerms={handleOpenTerms} 
         onOpenDev={handleOpenDev}
+        onOpenProfile={handleOpenProfile}
         onHome={handleResetFilters}
         isDevMode={isDevMode} 
         isAdminAuthorized={isAdminAuthorized} 
         onToggleDevMode={() => setIsDevMode(!isDevMode)}
+        profileName={currentUserProfile?.displayName || currentUserProfile?.email || null}
+        profilePhotoURL={currentUserProfile?.photoURL || null}
         storeName={storeName}
       />
 
@@ -905,6 +1039,44 @@ const App: React.FC = () => {
         onClose={() => setIsUpdateModalOpen(false)}
       />
 
+      <ProfileModal
+        isOpen={isProfileOpen}
+        isLoading={isAuthLoading}
+        profile={currentUserProfile}
+        onClose={() => setIsProfileOpen(false)}
+        onSignIn={handleSignIn}
+        onSignInApple={handleSignInApple}
+        onSignOut={handleSignOut}
+        onSavePreferences={handleSavePreferences}
+      />
+
+      {appleEmailUser && (
+        <div className="fixed inset-0 z-[260] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-md bg-zinc-950 border border-white/10 rounded-3xl p-6 space-y-4">
+            <h3 className="text-lg font-black italic uppercase text-white">Completa tu correo</h3>
+            <p className="text-xs text-zinc-400">Apple no compartió tu correo. Ingrésalo para guardar tu perfil.</p>
+            <form onSubmit={handleSaveAppleEmail} className="space-y-3">
+              <input
+                type="email"
+                required
+                value={appleEmail}
+                onChange={(e) => setAppleEmail(e.target.value)}
+                placeholder="tu@correo.com"
+                className="w-full bg-zinc-900 border border-white/10 p-4 rounded-2xl text-sm text-white"
+              />
+              {appleEmailError && <p className="text-xs text-red-500">{appleEmailError}</p>}
+              <button
+                type="submit"
+                disabled={isSavingAppleEmail}
+                className="w-full bg-red-600 hover:bg-red-500 text-white py-3 rounded-2xl text-xs font-black uppercase tracking-widest"
+              >
+                {isSavingAppleEmail ? 'Guardando...' : 'Guardar correo'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
       <DeveloperMode 
         isOpen={isDevPanelOpen} 
         onClose={() => setIsDevPanelOpen(false)} 
@@ -916,6 +1088,7 @@ const App: React.FC = () => {
         isAuthorized={isAdminAuthorized} 
         initialBrand={initialDevBrand}
         initialType={initialDevType}
+        onOpenProfile={handleOpenProfile}
         logo={customLogo}
         whatsappTemplate={whatsappTemplate}
         storeName={storeName}
@@ -924,7 +1097,7 @@ const App: React.FC = () => {
         onUpdateWhatsAppTemplate={async (whatsappTemplate) => { setWhatsappTemplate(whatsappTemplate); await publishState({ whatsappTemplate }); }}
         onUpdateStoreName={async (storeName) => { setStoreName(storeName); await publishState({ storeName }); }}
         onUpdatePrimaryColor={async (primaryColor) => { setPrimaryColor(primaryColor); await publishState({ primaryColor }); }}
-        onLoginSuccess={() => { setIsAdminAuthorized(true); setIsDevMode(true); }}
+        onLoginSuccess={() => { setIsDevMode(true); }}
         onAddProduct={async (p) => { 
           const updated = [p, ...currentProducts]; 
           setCurrentProducts(updated); 
@@ -976,7 +1149,7 @@ const App: React.FC = () => {
           setCurrentProducts(updated); 
           await publishState({ products: updated }); 
         }}
-        onLogout={() => { setIsAdminAuthorized(false); setIsDevMode(false); }}
+        onLogout={() => { setIsDevMode(false); }}
         onLoadTestData={async () => {
           const cloudState = await syncService.fetchState();
           if (cloudState) {

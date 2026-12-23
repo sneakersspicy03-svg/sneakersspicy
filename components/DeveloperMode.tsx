@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { Product, ProductImages, SportwearCategory, ProductCondition, BrandStock, Section, SizeInputType, BannerFormat } from '../types';
 import { doc, updateDoc, setDoc, collection, onSnapshot, query, where, deleteDoc } from 'firebase/firestore';
 import { syncService, db } from '../services/syncService';
+import UserStatistics from './UserStatistics';
 
 interface DeveloperModeProps {
   logo?: string | null;
@@ -20,6 +21,7 @@ interface DeveloperModeProps {
   tennisBrands: BrandStock[];
   socksBrands: BrandStock[];
   isAuthorized: boolean;
+  onOpenProfile?: () => void;
   initialBrand?: string;
   initialType?: 'shoes' | 'sportwear' | 'socks';
   onLoginSuccess: () => void;
@@ -61,7 +63,7 @@ const DeveloperMode: React.FC<DeveloperModeProps> = ({
   logo, onUpdateLogo, whatsappTemplate, onUpdateWhatsAppTemplate,
   storeName = 'SNEAKERS SPICY', onUpdateStoreName,
   primaryColor = '#EF4444', onUpdatePrimaryColor,
-  isOpen, onClose, products, categories, tennisBrands, socksBrands, isAuthorized, initialBrand, initialType, onLoginSuccess, onLogout, onAddProduct, onUpdateProduct, onDeleteProduct, onToggleStock, 
+  isOpen, onClose, products, categories, tennisBrands, socksBrands, isAuthorized, onOpenProfile, initialBrand, initialType, onLoginSuccess, onLogout, onAddProduct, onUpdateProduct, onDeleteProduct, onToggleStock, 
   onLoadTestData, onClearInventory, onClearBanners,
   onAddTennisBrand, onDeleteTennisBrand, onUpdateTennisBrand,
   onAddSocksBrand, onDeleteSocksBrand, onUpdateSocksBrand,
@@ -69,7 +71,7 @@ const DeveloperMode: React.FC<DeveloperModeProps> = ({
   onReorderTennis, onReorderSocks, onReorderCategory,
   sections, onAddSection, onUpdateSection, onDeleteSection, onReorderSections
 }) => {
-  const [activeTab, setActiveTab] = useState<'inventory' | 'add' | 'banners' | 'sections' | 'config'>('inventory');
+  const [activeTab, setActiveTab] = useState<'inventory' | 'add' | 'banners' | 'sections' | 'config' | 'users'>('inventory');
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   const [showAddSectionForm, setShowAddSectionForm] = useState(false);
   const [newSectionData, setNewSectionData] = useState<Omit<Section, 'id' | 'orderIndex'>>({
@@ -156,7 +158,7 @@ const DeveloperMode: React.FC<DeveloperModeProps> = ({
     setSelectedSportwearSizes([]);
   };
 
-  const handleTabChange = (tab: 'inventory' | 'add' | 'banners' | 'sections' | 'config') => {
+  const handleTabChange = (tab: 'inventory' | 'add' | 'banners' | 'sections' | 'config' | 'users') => {
     if (tab === 'add' && activeTab !== 'add') {
       resetForm();
     }
@@ -419,6 +421,7 @@ const DeveloperMode: React.FC<DeveloperModeProps> = ({
                 <button onClick={() => handleTabChange('sections')} className={`px-3 md:px-4 py-2 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'sections' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>Secciones</button>
                 <button onClick={() => handleTabChange('banners')} className={`px-3 md:px-4 py-2 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'banners' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>Banners</button>
                 <button onClick={() => handleTabChange('config')} className={`px-3 md:px-4 py-2 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'config' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>⚙️</button>
+                <button onClick={() => handleTabChange('users')} className={`px-3 md:px-4 py-2 rounded-lg text-[9px] font-black uppercase transition-all ${activeTab === 'users' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500'}`}>Usuarios & Estadísticas</button>
               </div>
             )}
           </div>
@@ -435,12 +438,12 @@ const DeveloperMode: React.FC<DeveloperModeProps> = ({
                     <div className="text-red-600 font-black text-6xl italic">SP</div>
                   )}
                </div>
-               <div className="space-y-4">
-                  <input type="text" placeholder="USUARIO" className="w-full bg-zinc-900 border border-white/10 p-5 rounded-2xl text-xs font-bold text-white" onChange={e => setEmail(e.target.value)} value={email} />
-                  <input type="password" placeholder="CONTRASEÑA" className="w-full bg-zinc-900 border border-white/10 p-5 rounded-2xl text-xs font-bold text-white" onChange={e => setPassword(e.target.value)} value={password} onKeyDown={e => e.key === 'Enter' && handleLogin()} />
-               </div>
-               <button onClick={handleLogin} className="w-full bg-red-600 py-5 rounded-2xl font-black text-xs uppercase tracking-widest mt-6">ENTRAR</button>
+               <h4 className="text-xl font-black italic uppercase">Acceso reservado</h4>
+               <p className="text-xs leading-relaxed text-zinc-500">Inicia sesión con Google y solicita el rol de administrador para acceder al panel.</p>
+               <button onClick={onOpenProfile} className="mt-6 w-full rounded-2xl bg-red-600 py-4 text-xs font-black uppercase tracking-widest text-white transition-colors hover:bg-red-500">Mi Perfil</button>
             </div>
+          ) : activeTab === 'users' ? (
+            <UserStatistics isAdmin={isAuthorized} />
           ) : activeTab === 'add' ? (
             <div className="max-w-6xl mx-auto space-y-12 pb-20 animate-fade-in">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-white/5 pb-8">

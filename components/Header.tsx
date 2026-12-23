@@ -11,10 +11,13 @@ interface HeaderProps {
   onOpenWishlist?: () => void;
   onOpenTerms: () => void;
   onOpenDev: () => void;
+  onOpenProfile: () => void;
   onHome: () => void;
   isDevMode?: boolean;
   isAdminAuthorized?: boolean;
   onToggleDevMode?: () => void;
+  profileName?: string | null;
+  profilePhotoURL?: string | null;
   storeName?: string;
 }
 
@@ -28,10 +31,13 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenWishlist,
   onOpenTerms,
   onOpenDev,
+  onOpenProfile,
   onHome,
   isDevMode = false,
   isAdminAuthorized = false,
   onToggleDevMode,
+  profileName,
+  profilePhotoURL,
   storeName = 'SNEAKERS SPICY'
 }) => {
   const [isSearchFocused, setIsSearchFocused] = useState(false);
@@ -142,6 +148,22 @@ export const Header: React.FC<HeaderProps> = ({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
             <span className="hidden sm:inline">Términos</span>
+          </button>
+
+          {/* Profile Button */}
+          <button
+            onClick={onOpenProfile}
+            aria-label="Mi Perfil"
+            title={profileName || 'Mi Perfil'}
+            className="p-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-300 hover:text-white transition-all group active:scale-95"
+          >
+            {profilePhotoURL ? (
+              <img src={profilePhotoURL} alt="" className="w-5 h-5 rounded-full object-cover" />
+            ) : (
+              <svg className="w-5 h-5 group-hover:text-red-500 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.75">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM4 20a8 8 0 0116 0" />
+              </svg>
+            )}
           </button>
 
           {/* Cart Button */}
