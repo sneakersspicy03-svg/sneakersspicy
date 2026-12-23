@@ -432,7 +432,7 @@ const DeveloperMode: React.FC<DeveloperModeProps> = ({
               <button onClick={onOpenProfile} className="mt-6 w-full rounded-2xl bg-red-600 py-4 text-xs font-black uppercase tracking-widest text-white transition-colors hover:bg-red-500">Mi Perfil</button>
             </div>
           ) : activeTab === 'users' ? (
-            <UserStatistics />
+            <UserStatistics isAdmin={isAuthorized} />
           ) : activeTab === 'add' ? (
             <div className="max-w-6xl mx-auto space-y-12 pb-20 animate-fade-in">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-white/5 pb-8">

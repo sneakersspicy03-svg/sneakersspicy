@@ -71,6 +71,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
     try {
       await onSavePreferences({ preferredBrands, preferredSize, phoneNumber });
       setSuccessMessage('Tus cambios se guardaron correctamente.');
+      onClose();
     } catch {
       setErrorMessage('No se pudieron guardar tus cambios. Inténtalo de nuevo.');
     } finally {
