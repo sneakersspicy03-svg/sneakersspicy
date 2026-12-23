@@ -3,6 +3,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   OAuthProvider,
+  signInWithCredential,
   setPersistence,
   signInWithPopup,
   signInWithRedirect,
@@ -10,6 +11,7 @@ import {
   User,
 } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { app, db } from './syncService';
 
 export const auth = getAuth(app);
@@ -94,8 +96,12 @@ export const signInWithGoogle = async () => {
   provider.setCustomParameters({ prompt: 'select_account' });
 
   if (isCapacitorNative()) {
-    await signInWithRedirect(auth, provider);
-    return;
+    const result = await FirebaseAuthentication.signInWithGoogle({ skipNativeAuth: true });
+    const credential = result.credential;
+    if (!credential?.idToken && !credential?.accessToken) {
+      throw new Error('Google Sign-In no devolvió una credencial válida.');
+    }
+    return signInWithCredential(auth, GoogleAuthProvider.credential(credential.idToken, credential.accessToken));
   }
 
   try {
@@ -116,8 +122,19 @@ export const signInWithApple = async () => {
   provider.addScope('name');
 
   if (isCapacitorNative()) {
-    await signInWithRedirect(auth, provider);
-    return;
+    const result = await FirebaseAuthentication.signInWithApple({
+      skipNativeAuth: true,
+      scopes: ['email', 'name'],
+    });
+    const credential = result.credential;
+    if (!credential?.idToken) {
+      throw new Error('Apple Sign-In no devolvió un token de identidad válido.');
+    }
+    const firebaseCredential = provider.credential({
+      idToken: credential.idToken,
+      rawNonce: credential.nonce,
+    });
+    return signInWithCredential(auth, firebaseCredential);
   }
 
   try {

@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "362351464666-a0r1d0un6spjq52q5irajvpi84k8nagl.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.sneakersspicy.app",
+            "certificate_hash": "d2a58c4a9a18f63c45ea68e160762948d6bbca49"
+          }
+        },
+        {
           "client_id": "362351464666-vfgfrunvhpdcdi9n6t6ukd6khil61l1i.apps.googleusercontent.com",
           "client_type": 3
         }

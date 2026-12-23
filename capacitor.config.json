@@ -5,5 +5,11 @@
   "server": {
     "androidScheme": "https",
     "cleartext": true
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "providers": ["google.com", "apple.com"],
+      "skipNativeAuth": true
+    }
   }
 }
