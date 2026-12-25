@@ -7,6 +7,27 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isAdmin() {
+      return isAuthenticated()
+          && (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'administrator', 'administrador']
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.rol in ['admin', 'administrator', 'administrador']
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.userRole in ['admin', 'administrator', 'administrador']
+          );
+    }
+
+    function isValidCart(cart) {
+      return cart is list && cart.size() <= 100;
+    }
+
+    function isValidActivity(activity) {
+      return activity is map
+          && (!('productEngagement' in activity)
+              || (activity.productEngagement is map && activity.productEngagement.size() <= 500))
+          && (!('recentlyViewed' in activity)
+              || (activity.recentlyViewed is list && activity.recentlyViewed.size() <= 100));
+    }
+
     function isValidProduct(data) {
       return data.name is string && data.name.size() > 0 && data.name.size() <= 150
           && data.brand is string && data.brand.size() > 0 && data.brand.size() <= 100
@@ -43,6 +64,36 @@ service cloud.firestore {
     match /ajustes/{documentId} {
       allow read: if true;
       allow create, update, delete: if isAuthenticated();
+    }
+
+    match /users/{userId} {
+      allow get: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAuthenticated()
+          && request.auth.uid == userId
+          && request.resource.data.role == 'user'
+          && request.resource.data.keys().hasOnly([
+            'email', 'displayName', 'photoURL', 'role', 'preferredBrands',
+            'preferredSize', 'phoneNumber', 'shoeSize', 'shoe_size', 'footwearSize',
+            'footwear_size', 'compressionShirtSize', 'compressionShortsSize',
+            'createdAt', 'updatedAt', 'cart', 'activity'
+          ])
+          && (!('cart' in request.resource.data) || isValidCart(request.resource.data.cart))
+          && (!('activity' in request.resource.data) || isValidActivity(request.resource.data.activity));
+      allow update: if isAuthenticated()
+          && request.auth.uid == userId
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'email', 'displayName', 'photoURL', 'preferredBrands',
+            'preferredSize', 'phoneNumber', 'shoeSize', 'shoe_size', 'footwearSize',
+            'footwear_size', 'compressionShirtSize', 'compressionShortsSize',
+            'updatedAt', 'cart', 'activity'
+          ])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['cart'])
+              || isValidCart(request.resource.data.cart))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['activity'])
+              || isValidActivity(request.resource.data.activity));
+      allow delete: if isAuthenticated() && request.auth.uid == userId;
     }
 
     // 5. Default Fallback: Deny everything else

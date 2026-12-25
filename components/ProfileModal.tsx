@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { getUserRole, readPreferredShoeSize, UserProfile, UserPreferences } from '../services/authService';
+import { getUserRole, readPreferredShoeSize, readCompressionShirtSize, readCompressionShortsSize, UserProfile, UserPreferences } from '../services/authService';
+
+const SHOE_SIZE_OPTIONS = Array.from({ length: 11 }, (_, index) => `${index + 5} US`);
+const CLOTHING_SIZE_OPTIONS = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -10,6 +13,7 @@ interface ProfileModalProps {
   onSignInApple: () => Promise<unknown>;
   onSignOut: () => Promise<void>;
   onSavePreferences: (preferences: UserPreferences) => Promise<void>;
+  onDeleteAccount: () => Promise<void>;
 }
 
 const ProfileModal: React.FC<ProfileModalProps> = ({
@@ -21,23 +25,27 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   onSignInApple,
   onSignOut,
   onSavePreferences,
+  onDeleteAccount,
 }) => {
-  const [preferredBrands, setPreferredBrands] = useState('');
-  const [preferredSize, setPreferredSize] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
+  const [shoeSize, setShoeSize] = useState('');
+  const [compressionShirtSize, setCompressionShirtSize] = useState('');
+  const [compressionShortsSize, setCompressionShortsSize] = useState('');
+  const [profilePhotoFailed, setProfilePhotoFailed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
   useEffect(() => {
-    setPreferredBrands(Array.isArray(profile?.preferredBrands)
-      ? profile.preferredBrands.join(', ')
-      : String(profile?.preferredBrands || ''));
-    setPreferredSize(readPreferredShoeSize(profile));
-    setPhoneNumber(String(profile?.phoneNumber || ''));
+    setShoeSize(readPreferredShoeSize(profile));
+    setCompressionShirtSize(readCompressionShirtSize(profile));
+    setCompressionShortsSize(readCompressionShortsSize(profile));
+    setProfilePhotoFailed(false);
+    setIsDeleteConfirmationOpen(false);
     setErrorMessage('');
     setSuccessMessage('');
-  }, [profile?.uid, profile?.preferredBrands, profile?.preferredSize, profile?.preferred_size, profile?.shoeSize, profile?.shoe_size, profile?.size, profile?.talla, profile?.phoneNumber]);
+  }, [profile?.uid, profile?.photoURL, profile?.preferredSize, profile?.preferred_size, profile?.shoeSize, profile?.shoe_size, profile?.footwearSize, profile?.footwear_size, profile?.size, profile?.talla, profile?.compressionShirtSize, profile?.compression_shirt_size, profile?.compressionShortsSize, profile?.compression_shorts_size]);
 
   if (!isOpen) return null;
 
@@ -69,7 +77,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
     setErrorMessage('');
     setSuccessMessage('');
     try {
-      await onSavePreferences({ preferredBrands, preferredSize, phoneNumber });
+      await onSavePreferences({ shoeSize, compressionShirtSize, compressionShortsSize });
       setSuccessMessage('Tus cambios se guardaron correctamente.');
       onClose();
     } catch {
@@ -88,10 +96,26 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
     }
   };
 
+  const handleDeleteAccount = async () => {
+    setIsDeletingAccount(true);
+    setErrorMessage('');
+    setSuccessMessage('');
+    try {
+      await onDeleteAccount();
+    } catch (error: any) {
+      setErrorMessage(error?.code === 'auth/requires-recent-login'
+        ? 'Los datos del perfil ya se eliminaron, pero Firebase requiere un inicio de sesión reciente para borrar la cuenta. Cierra sesión, vuelve a iniciar sesión y repite la eliminación.'
+        : 'No se pudo eliminar la cuenta. Inténtalo de nuevo.');
+    } finally {
+      setIsDeletingAccount(false);
+    }
+  };
+
   const displayName = profile?.displayName || 'Usuario';
+  const displayInitials = displayName.trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase() || 'U';
 
   return (
-    <div className="fixed inset-0 z-[220] flex items-center justify-center p-3 sm:p-4 md:p-6" role="presentation" onClick={onClose}>
+    <div className="fixed inset-0 z-[220] flex items-center justify-center p-3 sm:p-4 md:p-6" role="presentation" onClick={() => { if (!isDeletingAccount) onClose(); }}>
       <div className="absolute inset-0 bg-black/80 backdrop-blur-md" />
       <section
         role="dialog"
@@ -105,7 +129,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
             <span className="text-[9px] font-black uppercase tracking-[0.35em] text-red-500">SNEAKERS SPICY</span>
             <h2 id="profile-modal-title" className="mt-1 text-2xl font-black italic uppercase tracking-tight">MI PERFIL</h2>
           </div>
-          <button type="button" onClick={onClose} aria-label="Cerrar perfil" className="rounded-full p-2 text-zinc-400 transition-colors hover:bg-white/5 hover:text-white">
+          <button type="button" onClick={onClose} disabled={isDeletingAccount} aria-label="Cerrar perfil" className="rounded-full p-2 text-zinc-400 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50">
             <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 6l12 12M18 6L6 18" />
             </svg>
@@ -150,11 +174,17 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
           ) : (
             <>
               <div className="flex items-center gap-4 rounded-2xl border border-white/5 bg-zinc-900/70 p-4">
-                {profile.photoURL ? (
-                  <img src={profile.photoURL} alt={`Foto de ${displayName}`} className="h-16 w-16 shrink-0 rounded-full border border-white/10 object-cover" />
+                {profile.photoURL && !profilePhotoFailed ? (
+                  <img
+                    src={profile.photoURL}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    onError={() => setProfilePhotoFailed(true)}
+                    className="h-16 w-16 shrink-0 rounded-full border border-white/10 object-cover"
+                  />
                 ) : (
                   <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-white/10 bg-zinc-950 text-xl font-black uppercase text-red-500">
-                    {displayName.trim().slice(0, 1) || 'U'}
+                    {displayInitials}
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
@@ -168,56 +198,95 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
 
               <form onSubmit={handleSave} className="space-y-5">
                 <div className="space-y-2">
-                  <label htmlFor="preferred-brands" className="block text-[10px] font-black uppercase tracking-widest text-zinc-400">MARCAS PREFERIDAS</label>
-                  <input
-                    id="preferred-brands"
-                    type="text"
-                    value={preferredBrands}
-                    onChange={event => setPreferredBrands(event.target.value)}
-                    placeholder="Ej. Nike, Adidas, New Balance"
-                    disabled={isSaving}
-                    className="w-full rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-sm font-bold text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-red-600 disabled:opacity-60"
-                  />
-                  <p className="text-[10px] leading-relaxed text-zinc-500">Separa varias marcas con comas.</p>
+                  <label htmlFor="profile-shoe-size" className="block text-[10px] font-black uppercase tracking-widest text-zinc-400">TALLA DE CALZADO</label>
+                  <select
+                    id="profile-shoe-size"
+                    value={shoeSize}
+                    required
+                    onChange={event => setShoeSize(event.target.value)}
+                    disabled={isSaving || isDeletingAccount}
+                    className="w-full rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-sm font-bold text-white outline-none transition-colors focus:border-red-600 disabled:opacity-60"
+                  >
+                    <option value="" disabled>Selecciona una talla</option>
+                    {SHOE_SIZE_OPTIONS.map(size => <option key={size} value={size} className="bg-zinc-900 text-white">{size}</option>)}
+                  </select>
                 </div>
 
                 <div className="space-y-2">
-                  <label htmlFor="preferred-shoe-size" className="block text-[10px] font-black uppercase tracking-widest text-zinc-400">TALLA HABITUAL</label>
-                  <input
-                    id="preferred-shoe-size"
-                    type="text"
-                    value={preferredSize}
-                    onChange={event => setPreferredSize(event.target.value)}
-                    placeholder="Ej. 9 US"
-                    disabled={isSaving}
-                    className="w-full rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-sm font-bold text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-red-600 disabled:opacity-60"
-                  />
-                  <p className="text-[10px] leading-relaxed text-zinc-500">La talla se agrupa en estadísticas sin modificar el valor guardado.</p>
+                  <label htmlFor="profile-compression-shirt-size" className="block text-[10px] font-black uppercase tracking-widest text-zinc-400">TALLA DE T-SHIRT DE COMPRESIÓN</label>
+                  <select
+                    id="profile-compression-shirt-size"
+                    value={compressionShirtSize}
+                    required
+                    onChange={event => setCompressionShirtSize(event.target.value)}
+                    disabled={isSaving || isDeletingAccount}
+                    className="w-full rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-sm font-bold text-white outline-none transition-colors focus:border-red-600 disabled:opacity-60"
+                  >
+                    <option value="" disabled>Selecciona una talla</option>
+                    {CLOTHING_SIZE_OPTIONS.map(size => <option key={size} value={size} className="bg-zinc-900 text-white">{size}</option>)}
+                  </select>
                 </div>
 
                 <div className="space-y-2">
-                  <label htmlFor="profile-phone-number" className="block text-[10px] font-black uppercase tracking-widest text-zinc-400">NÚMERO DE TELÉFONO</label>
-                  <input
-                    id="profile-phone-number"
-                    type="tel"
-                    autoComplete="tel"
-                    value={phoneNumber}
-                    onChange={event => setPhoneNumber(event.target.value)}
-                    placeholder="Ej. +1 555 123 4567"
-                    disabled={isSaving}
-                    className="w-full rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-sm font-bold text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-red-600 disabled:opacity-60"
-                  />
+                  <label htmlFor="profile-compression-shorts-size" className="block text-[10px] font-black uppercase tracking-widest text-zinc-400">TALLA DE BERMUDA DE COMPRESIÓN</label>
+                  <select
+                    id="profile-compression-shorts-size"
+                    value={compressionShortsSize}
+                    required
+                    onChange={event => setCompressionShortsSize(event.target.value)}
+                    disabled={isSaving || isDeletingAccount}
+                    className="w-full rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-sm font-bold text-white outline-none transition-colors focus:border-red-600 disabled:opacity-60"
+                  >
+                    <option value="" disabled>Selecciona una talla</option>
+                    {CLOTHING_SIZE_OPTIONS.map(size => <option key={size} value={size} className="bg-zinc-900 text-white">{size}</option>)}
+                  </select>
                 </div>
 
                 <div className="space-y-3 pt-1">
-                  <button type="submit" disabled={isSaving} className="w-full rounded-xl bg-red-600 px-4 py-3.5 text-[10px] font-black uppercase tracking-widest transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-60">
+                  <button type="submit" disabled={isSaving || isDeletingAccount} className="w-full rounded-xl bg-red-600 px-4 py-3.5 text-[10px] font-black uppercase tracking-widest transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-60">
                     {isSaving ? 'Guardando…' : 'GUARDAR CAMBIOS'}
                   </button>
-                  <button type="button" onClick={handleSignOut} className="w-full rounded-xl border border-white/10 px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-400 transition-colors hover:border-white/20 hover:text-white">
+                  <button type="button" onClick={handleSignOut} disabled={isDeletingAccount} className="w-full rounded-xl border border-white/10 px-4 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-400 transition-colors hover:border-white/20 hover:text-white disabled:opacity-50">
                     CERRAR SESIÓN
                   </button>
                 </div>
               </form>
+
+              {!isDeleteConfirmationOpen ? (
+                <button
+                  type="button"
+                  onClick={() => { setErrorMessage(''); setIsDeleteConfirmationOpen(true); }}
+                  disabled={isSaving || isDeletingAccount}
+                  className="w-full rounded-xl border border-red-500/20 px-4 py-3 text-[10px] font-black uppercase tracking-widest text-red-400/80 transition-colors hover:border-red-500/40 hover:bg-red-500/5 hover:text-red-300 disabled:opacity-50"
+                >
+                  Eliminar cuenta
+                </button>
+              ) : (
+                <div className="space-y-4 rounded-2xl border border-red-500/25 bg-red-950/20 p-4" role="group" aria-labelledby="delete-account-warning">
+                  <div className="space-y-2">
+                    <h3 id="delete-account-warning" className="text-sm font-black uppercase text-red-300">¿Eliminar permanentemente tu cuenta?</h3>
+                    <p className="text-xs leading-relaxed text-zinc-300">Se eliminarán permanentemente tu cuenta y los datos de tu perfil guardados en Firestore. Esta acción no se puede deshacer.</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setIsDeleteConfirmationOpen(false)}
+                      disabled={isDeletingAccount}
+                      className="rounded-xl border border-white/10 px-3 py-3 text-[10px] font-black uppercase tracking-widest text-zinc-300 transition-colors hover:bg-white/5 disabled:opacity-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDeleteAccount}
+                      disabled={isDeletingAccount}
+                      className="rounded-xl border border-red-500/40 bg-red-600/20 px-3 py-3 text-[10px] font-black uppercase tracking-widest text-red-200 transition-colors hover:bg-red-600/35 disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {isDeletingAccount ? 'Eliminando…' : 'Sí, eliminar'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </>
           )}
 

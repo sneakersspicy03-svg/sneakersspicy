@@ -1,15 +1,18 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { PRODUCTS, TENNIS_BRANDS, SOCKS_BRANDS, SPORTWEAR_CATEGORIES } from '../constants';
 import { Product, CartItem, BrandStock, FilterState, SportwearCategory, Section, isProductInBanner } from '../types';
 import { syncService, GlobalState, db } from '../services/syncService';
 import { collection, onSnapshot, doc } from 'firebase/firestore';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { App as CapApp } from '@capacitor/app';
-import { auth, ensureUserProfile, getUserRole, readUserProfile, signInWithApple, signInWithGoogle, signOutUser, updateUserPreferences, UserProfile } from '../services/authService';
+import { auth, deleteCurrentUserAccount, ensureUserProfile, getUserRole, readCompressionShirtSize, readCompressionShortsSize, readPreferredShoeSize, readUserProfile, signInWithApple, signInWithGoogle, signOutUser, updateUserPreferences, UserProfile } from '../services/authService';
+import { userService } from '../services/userService';
 import ProfileModal from './ProfileModal';
 import { isBannerForCategory } from '../services/categoryUtils';
 
 import Header from './Header';
+import WebHeader from './WebHeader';
 import StockXHeroBanner from './StockXHeroBanner';
 import StockXRecommendedSection from './StockXRecommendedSection';
 import StockXCategoryGrid from './StockXCategoryGrid';
@@ -22,9 +25,13 @@ import TermsAndConditions from './TermsAndConditions';
 import DeveloperMode from './DeveloperMode';
 import AIConsultant from './AIConsultant';
 import AppUpdateModal, { AppUpdateInfo } from './AppUpdateModal';
+import WebStorefront from './WebStorefront';
 
-export const CURRENT_APP_VERSION = "2.3.0";
-export const CURRENT_VERSION_CODE = 15;
+export const CURRENT_APP_VERSION = "2.3.2";
+export const CURRENT_VERSION_CODE = 17;
+
+const hasCompleteUserSizes = (profile?: UserProfile | null): boolean =>
+  Boolean(readPreferredShoeSize(profile) && readCompressionShirtSize(profile) && readCompressionShortsSize(profile));
 
 const App: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
@@ -65,6 +72,7 @@ const App: React.FC = () => {
   const [isDevMode, setIsDevMode] = useState(false); 
   const [isDevPanelOpen, setIsDevPanelOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [accountDeletedNotice, setAccountDeletedNotice] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [currentUserProfile, setCurrentUserProfile] = useState<UserProfile | null>(null);
   const [appleEmailUser, setAppleEmailUser] = useState<User | null>(null);
@@ -167,6 +175,7 @@ const App: React.FC = () => {
       if (!user) {
         if (isMounted) {
           setCurrentUserProfile(null);
+          setIsProfileOpen(false);
           setAppleEmailUser(null);
           setAppleEmail('');
           setAppleEmailError('');
@@ -206,7 +215,10 @@ const App: React.FC = () => {
         }
 
         const profile = await ensureUserProfile(user);
-        if (isMounted && currentChangeId === authChangeId) setCurrentUserProfile(profile);
+        if (isMounted && currentChangeId === authChangeId) {
+          setCurrentUserProfile(profile);
+          if (!hasCompleteUserSizes(profile)) setIsProfileOpen(true);
+        }
       } catch (error) {
         console.error('Error loading user profile:', error);
         if (isMounted && currentChangeId === authChangeId) {
@@ -215,6 +227,7 @@ const App: React.FC = () => {
             setCurrentUserProfile(null);
           } else {
             setCurrentUserProfile(fallbackProfile);
+            if (!hasCompleteUserSizes(fallbackProfile)) setIsProfileOpen(true);
           }
         }
       } finally {
@@ -316,10 +329,15 @@ const App: React.FC = () => {
     };
   }, []);
 
-  // Sync Cart to LocalStorage
+  // Sync Cart to LocalStorage and the signed-in user's profile
   useEffect(() => {
     localStorage.setItem('spicy_cart', JSON.stringify(cartItems));
-  }, [cartItems]);
+    const uid = currentUserProfile?.uid;
+    if (isAuthLoading || !uid || auth.currentUser?.uid !== uid) return;
+    void userService.saveUserCart(uid, cartItems).catch(error => {
+      console.warn('Unable to sync cart to the signed-in user profile:', error);
+    });
+  }, [cartItems, currentUserProfile?.uid, isAuthLoading]);
 
   // Native Mobile Back Button & PopState Navigation Stack Handler
   useEffect(() => {
@@ -629,6 +647,15 @@ const App: React.FC = () => {
     setSelectedProduct(p);
   };
 
+  const handleProductViewed = useCallback((product: Product): boolean => {
+    const uid = currentUserProfile?.uid;
+    if (isAuthLoading || !uid || auth.currentUser?.uid !== uid) return false;
+    void userService.recordProductView(uid, product).catch(error => {
+      console.warn('Unable to record product view for the signed-in user:', error);
+    });
+    return true;
+  }, [currentUserProfile?.uid, isAuthLoading]);
+
   const handleOpenCart = () => {
     try { window.history.pushState({ appNav: true }, ''); } catch (e) {}
     setIsCartOpen(true);
@@ -666,15 +693,28 @@ const App: React.FC = () => {
     await signOutUser();
   };
 
-  const handleSavePreferences = async (preferences: { preferredBrands: string; preferredSize: string; phoneNumber: string }) => {
+  const handleSavePreferences = async (preferences: { shoeSize: string; compressionShirtSize: string; compressionShortsSize: string }) => {
     if (!currentUserProfile?.uid) throw new Error('No hay sesión activa.');
     await updateUserPreferences(currentUserProfile.uid, {
-      preferredBrands: preferences.preferredBrands,
-      preferredSize: preferences.preferredSize,
-      phoneNumber: preferences.phoneNumber,
+      shoeSize: preferences.shoeSize,
+      footwearSize: preferences.shoeSize,
+      compressionShirtSize: preferences.compressionShirtSize,
+      compressionShortsSize: preferences.compressionShortsSize,
+      preferredSize: preferences.shoeSize,
     });
     const updatedProfile = await readUserProfile(currentUserProfile.uid);
     if (updatedProfile) setCurrentUserProfile(updatedProfile);
+  };
+
+  const handleDeleteAccount = async () => {
+    await deleteCurrentUserAccount();
+    setCurrentUserProfile(null);
+    setIsProfileOpen(false);
+    setAppleEmailUser(null);
+    setAppleEmail('');
+    setAppleEmailError('');
+    setAccountDeletedNotice(true);
+    window.setTimeout(() => setAccountDeletedNotice(false), 4000);
   };
 
   const handleSaveAppleEmail = async (event: React.FormEvent) => {
@@ -685,6 +725,7 @@ const App: React.FC = () => {
     try {
       const profile = await ensureUserProfile(appleEmailUser, appleEmail);
       setCurrentUserProfile(profile);
+      if (!hasCompleteUserSizes(profile)) setIsProfileOpen(true);
       setAppleEmailUser(null);
       setAppleEmail('');
     } catch (error) {
@@ -755,29 +796,47 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {/* Spicy Dark Header (Top notice bar removed) */}
-      <Header 
-        logo={customLogo} 
-        cartCount={cartItems.reduce((acc, item) => acc + item.quantity, 0)}
-        wishlistCount={wishlistIds.length}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        onOpenCart={handleOpenCart} 
-        onOpenWishlist={handleOpenWishlist}
-        onOpenTerms={handleOpenTerms} 
-        onOpenDev={handleOpenDev}
-        onOpenProfile={handleOpenProfile}
-        onHome={handleResetFilters}
-        isDevMode={isDevMode} 
-        isAdminAuthorized={isAdminAuthorized} 
-        onToggleDevMode={() => setIsDevMode(!isDevMode)}
-        profileName={currentUserProfile?.displayName || currentUserProfile?.email || null}
-        profilePhotoURL={currentUserProfile?.photoURL || null}
-        storeName={storeName}
-      />
+      {Capacitor.isNativePlatform() ? (
+        <Header
+          logo={customLogo}
+          cartCount={cartItems.reduce((acc, item) => acc + item.quantity, 0)}
+          wishlistCount={wishlistIds.length}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onOpenCart={handleOpenCart}
+          onOpenWishlist={handleOpenWishlist}
+          onOpenTerms={handleOpenTerms}
+          onOpenDev={handleOpenDev}
+          onOpenProfile={handleOpenProfile}
+          onHome={handleResetFilters}
+          isDevMode={isDevMode}
+          isAdminAuthorized={isAdminAuthorized}
+          onToggleDevMode={() => setIsDevMode(!isDevMode)}
+          profileName={currentUserProfile?.displayName || currentUserProfile?.email || null}
+          profilePhotoURL={currentUserProfile?.photoURL || null}
+          storeName={storeName}
+        />
+      ) : (
+        <WebHeader
+          logo={customLogo}
+          cartCount={cartItems.reduce((acc, item) => acc + item.quantity, 0)}
+          onOpenCart={handleOpenCart}
+          onOpenTerms={handleOpenTerms}
+          onOpenDev={handleOpenDev}
+          onOpenProfile={handleOpenProfile}
+          onHome={handleResetFilters}
+          isDevMode={isDevMode}
+          isAdminAuthorized={isAdminAuthorized}
+          onToggleDevMode={() => setIsDevMode(!isDevMode)}
+          profileName={currentUserProfile?.displayName || currentUserProfile?.email || null}
+          profilePhotoURL={currentUserProfile?.photoURL || null}
+          storeName={storeName}
+        />
+      )}
 
-      <main className="flex-1 pb-24">
-        
+      <main className={Capacitor.isNativePlatform() ? 'flex-1 pb-24' : 'pb-20'}>
+        {Capacitor.isNativePlatform() ? (
+          <>
         {/* If user is not searching or filtering, show complete StockX overview in Spicy Dark theme */}
         {!isFilteringActive ? (
           <>
@@ -911,17 +970,55 @@ const App: React.FC = () => {
             </div>
           )}
         </section>
+          </>
+        ) : (
+          <WebStorefront
+            products={currentProducts}
+            filteredProducts={filteredProducts}
+            sections={currentSections}
+            tennisBrands={tennisBrands}
+            socksBrands={socksBrands}
+            sportwearCategories={currentCategories}
+            activeBrand={activeBrand}
+            selectedCategory={filters.category || null}
+            selectedBrand={filters.brand}
+            isFilteringActive={isFilteringActive}
+            isDevMode={isDevMode}
+            onSelectTennisBrand={brand => {
+              handleSelectCategory('Calzado');
+              handleSelectBrand(brand.brand || brand.name, brand.id);
+            }}
+            onSelectSportwearCategory={(brand, bannerId) => {
+              handleSelectCategory('Sportwear');
+              handleSelectBrand(brand, bannerId);
+            }}
+            onSelectSockBrand={(brand, bannerId) => {
+              handleSelectCategory('Medias');
+              handleSelectBrand(brand, bannerId);
+            }}
+            onSelectSize={handleSelectBrandAndSize}
+            onQuickAdd={(brand, type) => {
+              setInitialDevBrand(brand);
+              setInitialDevType(type);
+              setIsDevPanelOpen(true);
+            }}
+            onSelectProduct={handleOpenProduct}
+            onAddToCart={handleAddToCart}
+            onResetFilters={handleResetFilters}
+          />
+        )}
       </main>
 
-      {/* Floating AI Consultant Button with Spicy Flame Glow */}
-      <button
-        onClick={handleOpenAI}
-        aria-label="Consultor IA de Sneakers"
-        className="fixed bottom-6 right-6 z-40 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 text-white p-3.5 sm:px-5 sm:py-3.5 rounded-2xl shadow-[0_0_30px_rgba(239,68,68,0.4)] flex items-center space-x-2.5 transition-all duration-300 hover:scale-105 active:scale-95 border border-red-500/50"
-      >
-        <span className="text-lg">🤖</span>
-        <span className="hidden sm:inline text-xs font-black uppercase tracking-wider">AI Consultant</span>
-      </button>
+      {Capacitor.isNativePlatform() && (
+        <button
+          onClick={handleOpenAI}
+          aria-label="Consultor IA de Sneakers"
+          className="fixed bottom-6 right-6 z-40 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 text-white p-3.5 sm:px-5 sm:py-3.5 rounded-2xl shadow-[0_0_30px_rgba(239,68,68,0.4)] flex items-center space-x-2.5 transition-all duration-300 hover:scale-105 active:scale-95 border border-red-500/50"
+        >
+          <span className="text-lg">🤖</span>
+          <span className="hidden sm:inline text-xs font-black uppercase tracking-wider">AI Consultant</span>
+        </button>
+      )}
 
       {/* Modals & Drawers */}
       <Cart 
@@ -1014,6 +1111,7 @@ const App: React.FC = () => {
           product={selectedProduct} 
           onClose={() => setSelectedProduct(null)} 
           onAddToCart={handleAddToCart} 
+          onProductViewed={handleProductViewed}
         />
       )}
 
@@ -1027,10 +1125,12 @@ const App: React.FC = () => {
         }}
       />
 
-      <AIConsultant 
-        isOpen={isAIExpertOpen} 
-        onClose={() => setIsAIExpertOpen(false)} 
-      />
+      {Capacitor.isNativePlatform() && (
+        <AIConsultant
+          isOpen={isAIExpertOpen}
+          onClose={() => setIsAIExpertOpen(false)}
+        />
+      )}
 
       <AppUpdateModal 
         isOpen={isUpdateModalOpen}
@@ -1048,7 +1148,14 @@ const App: React.FC = () => {
         onSignInApple={handleSignInApple}
         onSignOut={handleSignOut}
         onSavePreferences={handleSavePreferences}
+        onDeleteAccount={handleDeleteAccount}
       />
+
+      {accountDeletedNotice && (
+        <div className="fixed bottom-6 left-1/2 z-[300] -translate-x-1/2 rounded-xl border border-emerald-500/30 bg-zinc-950 px-5 py-3 text-center text-xs font-bold text-emerald-300 shadow-2xl" role="status" aria-live="polite">
+          Tu cuenta y los datos de perfil fueron eliminados.
+        </div>
+      )}
 
       {appleEmailUser && (
         <div className="fixed inset-0 z-[260] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">

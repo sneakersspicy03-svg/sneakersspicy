@@ -8,7 +8,9 @@ if (releaseKeystorePropertiesFile.exists()) {
     releaseKeystorePropertiesFile.withInputStream { releaseKeystoreProperties.load(it) }
 }
 
-if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('assemblerelease') } &&
+if (gradle.startParameter.taskNames.any {
+        it.toLowerCase().contains('assemblerelease') || it.toLowerCase().contains('bundlerelease')
+} &&
         (!releaseKeystorePropertiesFile.exists() ||
                 !releaseKeystoreProperties.getProperty('storePassword') ||
                 !releaseKeystoreProperties.getProperty('keyPassword') ||
@@ -24,8 +26,8 @@ android {
         applicationId "com.sneakersspicy.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 15
-        versionName "2.3.0"
+        versionCode 17
+        versionName "2.3.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
