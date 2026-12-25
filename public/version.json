@@ -1,11 +1,12 @@
 {
-  "version": "2.3.2",
-  "versionCode": 17,
-  "downloadUrl": "https://github.com/sneakersspicy03-svg/sneakersspicy/releases/download/v2.3.2/app-release.apk",
-  "releaseDate": "2026-12-23",
-  "title": "Actualización Sneakers Spicy v2.3.2",
+  "version": "2.3.3",
+  "versionCode": 18,
+  "downloadUrl": "https://github.com/sneakersspicy03-svg/sneakersspicy/releases/download/v2.3.3/app-release.apk",
+  "releaseDate": "2026-12-25",
+  "title": "Actualización Sneakers Spicy v2.3.3",
   "changelog": [
-    "Métricas de productos vistos y carritos en tiempo real para MODO_DEV"
+    "Nuevo perfil con 3 tallas cerradas y onboarding automático",
+    "Opción de eliminar cuenta desde el perfil"
   ],
   "forceUpdate": false
 }
