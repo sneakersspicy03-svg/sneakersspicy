@@ -46,5 +46,10 @@ cd android
 
 ---
 
+## 🚫 Firebase Hosting
+Firebase Hosting se despliega únicamente desde la carpeta web `sneakers-spicy`.
+Esta carpeta de app no contiene configuración de Hosting; `npm run check:no-hosting` bloquea cualquier intento.
+No ejecutes `firebase deploy --only hosting` desde esta carpeta.
+
 ## 🌐 Tienda Web
 - **Sitio Web Oficial:** [https://sneakers-spicy-db.web.app](https://sneakers-spicy-db.web.app)

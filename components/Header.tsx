@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { sanitizeSearchQuery } from '../services/securityUtils';
 
 interface HeaderProps {
@@ -41,6 +41,11 @@ export const Header: React.FC<HeaderProps> = ({
   storeName = 'SNEAKERS SPICY'
 }) => {
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [profilePhotoFailed, setProfilePhotoFailed] = useState(false);
+
+  useEffect(() => {
+    setProfilePhotoFailed(false);
+  }, [profilePhotoURL]);
 
   return (
     <header className="sticky top-0 z-50 bg-black/95 backdrop-blur-xl border-b border-white/10 transition-all duration-300">
@@ -157,8 +162,14 @@ export const Header: React.FC<HeaderProps> = ({
             title={profileName || 'Mi Perfil'}
             className="p-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-300 hover:text-white transition-all group active:scale-95"
           >
-            {profilePhotoURL ? (
-              <img src={profilePhotoURL} alt="" className="w-5 h-5 rounded-full object-cover" />
+            {profilePhotoURL && !profilePhotoFailed ? (
+              <img
+                src={profilePhotoURL}
+                alt=""
+                referrerPolicy="no-referrer"
+                onError={() => setProfilePhotoFailed(true)}
+                className="w-5 h-5 rounded-full object-cover"
+              />
             ) : (
               <svg className="w-5 h-5 group-hover:text-red-500 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.75">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM4 20a8 8 0 0116 0" />

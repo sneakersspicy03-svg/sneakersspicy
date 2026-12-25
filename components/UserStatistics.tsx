@@ -4,6 +4,7 @@ import { buildPopularity, toMetricNumber } from '../services/productAnalytics';
 import type { PopularProduct } from '../services/productAnalytics';
 import { userService } from '../services/userService';
 import { buildSizeDistribution } from '../services/sizeUtils.js';
+import { getActiveCartCount, getCartItems, getTotalCartUnits, getTotalProductViews } from '../services/userMetrics.js';
 
 interface AdminUsersDashboardProps {
   isAdmin: boolean;
@@ -55,11 +56,6 @@ const getStats = (users: UserProfile[], getValues: (user: UserProfile) => unknow
     count,
     percent: users.length ? Math.round((count / users.length) * 100) : 0
   })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-};
-
-const getCartItems = (user: UserProfile) => {
-  const cart = (user as unknown as { cart?: unknown }).cart;
-  return Array.isArray(cart) ? (cart as Array<Record<string, unknown>>).filter(item => Number(item?.quantity) > 0) : [];
 };
 
 const getUserPhone = (user: UserProfile): string =>
@@ -146,11 +142,27 @@ const UserStatistics: React.FC<AdminUsersDashboardProps> = ({ isAdmin }) => {
     }
 
     let isCurrent = true;
+    let unsubscribe: (() => void) | null = null;
     setIsLoading(true);
     setError(null);
-    userService.getAllUsers()
-      .then(result => {
-        if (isCurrent) setUsers(result);
+    userService.subscribeToAllUsers(
+      result => {
+        if (isCurrent) {
+          setUsers(result);
+          setIsLoading(false);
+          setError(null);
+        }
+      },
+      loadError => {
+        if (isCurrent) {
+          setError(loadError instanceof Error ? loadError.message : 'No se pudo cargar la lista de usuarios.');
+          setIsLoading(false);
+        }
+      }
+    )
+      .then(stopListening => {
+        if (isCurrent) unsubscribe = stopListening;
+        else stopListening();
       })
       .catch(loadError => {
         if (isCurrent) {
@@ -162,7 +174,10 @@ const UserStatistics: React.FC<AdminUsersDashboardProps> = ({ isAdmin }) => {
         if (isCurrent) setIsLoading(false);
       });
 
-    return () => { isCurrent = false; };
+    return () => {
+      isCurrent = false;
+      unsubscribe?.();
+    };
   }, [isAdmin, reloadKey]);
 
   const filteredUsers = useMemo(() => {
@@ -190,9 +205,9 @@ const UserStatistics: React.FC<AdminUsersDashboardProps> = ({ isAdmin }) => {
     percent: size.percentage
   })), [sizeDistribution]);
   const productPopularity = useMemo(() => buildPopularity(users), [users]);
-  const activeCarts = users.filter(user => getCartItems(user).length > 0).length;
-  const cartUnits = users.reduce((total, user) => total + getCartItems(user).reduce((sum, item) => sum + Number(item.quantity || 0), 0), 0);
-  const viewedProducts = productPopularity.reduce((total, product) => total + product.totalViews, 0);
+  const activeCarts = getActiveCartCount(users);
+  const cartUnits = getTotalCartUnits(users);
+  const viewedProducts = getTotalProductViews(users);
   const selectedUserRecentProducts = selectedUser ? getRecentlyViewed(selectedUser) : [];
 
   if (!isAdmin) return null;

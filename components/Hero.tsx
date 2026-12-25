@@ -8,7 +8,7 @@ interface HeroProps {
   activeBrand: BrandStock | null;
   isDevMode?: boolean;
   onQuickAdd?: (brandName: string) => void;
-  onSelectSize?: (brand: string, size: number | string, category?: string) => void;
+  onSelectSize?: (brand: string, size: number | string, category?: string, bannerId?: string) => void;
   title?: string;
   subtitle?: string;
 }
@@ -118,7 +118,7 @@ const Hero: React.FC<HeroProps> = ({
                               key={size}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                onSelectSize?.(bannerBrand, size, 'Calzado');
+                                onSelectSize?.(bannerBrand, size, 'Calzado', brand.id);
                               }}
                               className="min-w-[40px] h-10 px-2 flex items-center justify-center bg-white/10 hover:bg-red-600 border border-white/20 rounded-xl text-sm font-bold text-white transition-all shadow-lg"
                             >

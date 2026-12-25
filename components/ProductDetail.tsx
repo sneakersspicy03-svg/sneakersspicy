@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Product, ProductCondition } from '../types';
 
 interface ProductDetailProps {
@@ -7,6 +7,7 @@ interface ProductDetailProps {
   product: Product;
   onClose: () => void;
   onAddToCart: (product: Product, size: number | string) => void;
+  onProductViewed: (product: Product) => boolean;
 }
 
 const CONDITION_LABELS: Record<ProductCondition, string> = {
@@ -21,7 +22,8 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
   whatsappTemplate,
   product,
   onClose,
-  onAddToCart
+  onAddToCart,
+  onProductViewed
 }) => {
   const getFrontImage = () => {
     if (product.images) {
@@ -41,6 +43,12 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
   const [isAdded, setIsAdded] = useState(false);
   const [imageDimensions, setImageDimensions] = useState<{ width: number; height: number } | null>(null);
   const [viewerBounds, setViewerBounds] = useState({ width: 0, height: 0 });
+  const lastTrackedProductRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (lastTrackedProductRef.current === product.id) return;
+    if (onProductViewed(product) !== false) lastTrackedProductRef.current = product.id;
+  }, [onProductViewed, product.id]);
 
   useEffect(() => {
     setActiveImage(getFrontImage());
@@ -130,6 +138,7 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
   // Zoom & Pan Interactive State
   const [isZoomed, setIsZoomed] = useState(false);
   const [zoomScale, setZoomScale] = useState(1);
+  const displayedImageScale = zoomScale * 1.1;
   const [panPosition, setPanPosition] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
@@ -143,12 +152,12 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
   const gestureModeRef = React.useRef<'swipe' | 'pan' | 'pinch' | 'none'>('none');
 
   const imageAspectRatio = imageDimensions ? imageDimensions.width / imageDimensions.height : 1;
-  const viewerFrameSize = imageDimensions && viewerBounds.width > 0 && viewerBounds.height > 0
+  const panImageBounds = imageDimensions && viewerBounds.width > 0 && viewerBounds.height > 0
     ? {
         width: Math.min(viewerBounds.width, viewerBounds.height * imageAspectRatio),
         height: Math.min(viewerBounds.height, viewerBounds.width / imageAspectRatio)
       }
-    : null;
+    : viewerBounds;
 
   useEffect(() => {
     const boundsElement = viewerBoundsRef.current;
@@ -179,8 +188,8 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
     } else {
       setIsZoomed(true);
       setZoomScale(2.8);
-      const maxPanX = viewerFrameSize ? viewerFrameSize.width * (2.8 - 1) / 2 : 120;
-      const maxPanY = viewerFrameSize ? viewerFrameSize.height * (2.8 - 1) / 2 : 120;
+      const maxPanX = panImageBounds.width > 0 ? panImageBounds.width * (2.8 * 1.1 - 1) / 2 : 120;
+      const maxPanY = panImageBounds.height > 0 ? panImageBounds.height * (2.8 * 1.1 - 1) / 2 : 120;
       const boundedX = Math.min(Math.max(-targetX * 0.3, -maxPanX), maxPanX);
       const boundedY = Math.min(Math.max(-targetY * 0.3, -maxPanY), maxPanY);
       setPanPosition({ x: boundedX, y: boundedY });
@@ -250,8 +259,8 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
       if (newScale <= 1.05) setPanPosition({ x: 0, y: 0 });
     } else if (e.touches.length === 1 && gestureModeRef.current === 'pan' && isDragging && (isZoomed || zoomScale > 1.05)) {
       const touch = e.touches[0];
-      const maxPanX = viewerFrameSize ? viewerFrameSize.width * (zoomScale - 1) / 2 : 180;
-      const maxPanY = viewerFrameSize ? viewerFrameSize.height * (zoomScale - 1) / 2 : 180;
+      const maxPanX = panImageBounds.width > 0 ? panImageBounds.width * (displayedImageScale - 1) / 2 : 180;
+      const maxPanY = panImageBounds.height > 0 ? panImageBounds.height * (displayedImageScale - 1) / 2 : 180;
       const newX = Math.min(Math.max(touch.clientX - dragStart.x, -maxPanX), maxPanX);
       const newY = Math.min(Math.max(touch.clientY - dragStart.y, -maxPanY), maxPanY);
       setPanPosition({ x: newX, y: newY });
@@ -302,8 +311,8 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (isDragging && (isZoomed || zoomScale > 1.05)) {
-      const maxPanX = viewerFrameSize ? viewerFrameSize.width * (zoomScale - 1) / 2 : 180;
-      const maxPanY = viewerFrameSize ? viewerFrameSize.height * (zoomScale - 1) / 2 : 180;
+      const maxPanX = panImageBounds.width > 0 ? panImageBounds.width * (displayedImageScale - 1) / 2 : 180;
+      const maxPanY = panImageBounds.height > 0 ? panImageBounds.height * (displayedImageScale - 1) / 2 : 180;
       const newX = Math.min(Math.max(e.clientX - dragStart.x, -maxPanX), maxPanX);
       const newY = Math.min(Math.max(e.clientY - dragStart.y, -maxPanY), maxPanY);
       setPanPosition({ x: newX, y: newY });
@@ -349,7 +358,7 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
               className={`flex items-center justify-center relative overflow-hidden rounded-2xl bg-[#09090b] touch-none ${
                 isZoomed ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in'
               }`}
-              style={viewerFrameSize ? { width: viewerFrameSize.width, height: viewerFrameSize.height } : { width: '100%', height: '100%' }}
+              style={{ width: '100%', height: '100%' }}
               onTouchStart={handleTouchStart}
               onTouchMove={handleTouchMove}
               onTouchEnd={handleTouchEnd}
@@ -396,18 +405,18 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
                 )}
               </div>
 
-              {/* Main Product Image fitted to its loaded aspect ratio */}
+              {/* Main Product Image fills the available viewer area */}
               <img
                 src={activeImage}
                 crossOrigin="anonymous"
                 loading="eager"
                 draggable={false}
                 onLoad={(e) => setImageDimensions({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
-                className={`max-h-full max-w-full w-full h-full object-contain drop-shadow-2xl origin-center will-change-transform ${
+                className={`block max-h-full max-w-full w-full h-full object-contain p-0 drop-shadow-2xl origin-center will-change-transform ${
                   isDragging || isPinchingRef.current ? 'transition-none' : 'transition-transform duration-300 ease-out'
                 }`}
                 style={{
-                  transform: `translate3d(${panPosition.x}px, ${panPosition.y}px, 0) scale(${zoomScale})`
+                  transform: `translate3d(${panPosition.x}px, ${panPosition.y}px, 0) scale(${displayedImageScale})`
                 }}
                 alt={product.name}
               />
@@ -430,7 +439,7 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
                   <img 
                     src={img.url} 
                     crossOrigin="anonymous" 
-                    className="w-full h-full object-contain"
+                    className="block w-full h-full object-contain p-0 scale-110"
                     alt="" 
                   />
                 </button>
