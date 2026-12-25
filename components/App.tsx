@@ -27,6 +27,8 @@ import AIConsultant from './AIConsultant';
 import AppUpdateModal, { AppUpdateInfo } from './AppUpdateModal';
 import WebStorefront from './WebStorefront';
 
+const ENABLE_OTA_UPDATES = import.meta.env.VITE_ENABLE_OTA_UPDATES === 'true';
+
 const parseVersionCode = (value: unknown): number | null => {
   if ((typeof value !== 'number' && typeof value !== 'string') || String(value).trim() === '') return null;
   const parsed = Number(value);
@@ -310,7 +312,7 @@ const App: React.FC = () => {
 
   // Check for Remote App Updates (Firestore Realtime + Multi-Endpoint Fallbacks)
   useEffect(() => {
-    if (Capacitor.getPlatform() !== 'android') return;
+    if (!ENABLE_OTA_UPDATES || Capacitor.getPlatform() !== 'android') return;
 
     let isActive = true;
     let unsubscribeFromAppVersion: (() => void) | undefined;
@@ -1223,12 +1225,14 @@ const App: React.FC = () => {
         />
       )}
 
-      <AppUpdateModal 
-        isOpen={isUpdateModalOpen}
-        updateInfo={availableUpdate}
-        currentVersion={currentAppVersion}
-        onClose={() => setIsUpdateModalOpen(false)}
-      />
+      {ENABLE_OTA_UPDATES && (
+        <AppUpdateModal
+          isOpen={isUpdateModalOpen}
+          updateInfo={availableUpdate}
+          currentVersion={currentAppVersion}
+          onClose={() => setIsUpdateModalOpen(false)}
+        />
+      )}
 
       <ProfileModal
         isOpen={isProfileOpen}
