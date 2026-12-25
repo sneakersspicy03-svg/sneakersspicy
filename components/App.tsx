@@ -27,8 +27,70 @@ import AIConsultant from './AIConsultant';
 import AppUpdateModal, { AppUpdateInfo } from './AppUpdateModal';
 import WebStorefront from './WebStorefront';
 
-export const CURRENT_APP_VERSION = "2.3.2";
-export const CURRENT_VERSION_CODE = 17;
+const parseVersionCode = (value: unknown): number | null => {
+  if ((typeof value !== 'number' && typeof value !== 'string') || String(value).trim() === '') return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+};
+
+const compareSemanticVersions = (left: string, right: string): number | null => {
+  const parse = (version: string) => {
+    const match = version.trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
+    if (!match) return null;
+    return {
+      core: match.slice(1, 4).map(Number),
+      prerelease: match[4]?.split('.') ?? [],
+    };
+  };
+
+  const parsedLeft = parse(left);
+  const parsedRight = parse(right);
+  if (!parsedLeft || !parsedRight) return null;
+
+  for (let index = 0; index < parsedLeft.core.length; index += 1) {
+    if (parsedLeft.core[index] !== parsedRight.core[index]) {
+      return parsedLeft.core[index] > parsedRight.core[index] ? 1 : -1;
+    }
+  }
+
+  if (parsedLeft.prerelease.length === 0 || parsedRight.prerelease.length === 0) {
+    if (parsedLeft.prerelease.length === parsedRight.prerelease.length) return 0;
+    return parsedLeft.prerelease.length === 0 ? 1 : -1;
+  }
+
+  const identifierCount = Math.max(parsedLeft.prerelease.length, parsedRight.prerelease.length);
+  for (let index = 0; index < identifierCount; index += 1) {
+    const leftIdentifier = parsedLeft.prerelease[index];
+    const rightIdentifier = parsedRight.prerelease[index];
+    if (leftIdentifier === undefined || rightIdentifier === undefined) {
+      return leftIdentifier === undefined ? -1 : 1;
+    }
+    if (leftIdentifier === rightIdentifier) continue;
+
+    const leftIsNumeric = /^\d+$/.test(leftIdentifier);
+    const rightIsNumeric = /^\d+$/.test(rightIdentifier);
+    if (leftIsNumeric && rightIsNumeric) {
+      return Number(leftIdentifier) > Number(rightIdentifier) ? 1 : -1;
+    }
+    if (leftIsNumeric !== rightIsNumeric) return leftIsNumeric ? -1 : 1;
+    return leftIdentifier > rightIdentifier ? 1 : -1;
+  }
+
+  return 0;
+};
+
+const hasNewerAppVersion = (
+  update: AppUpdateInfo,
+  installedVersion: string,
+  installedVersionCode: number | null,
+): boolean => {
+  const remoteVersionCode = parseVersionCode(update.versionCode);
+  if (installedVersionCode !== null && remoteVersionCode !== null) {
+    return remoteVersionCode > installedVersionCode;
+  }
+
+  return compareSemanticVersions(update.version, installedVersion) === 1;
+};
 
 const hasCompleteUserSizes = (profile?: UserProfile | null): boolean =>
   Boolean(readPreferredShoeSize(profile) && readCompressionShirtSize(profile) && readCompressionShortsSize(profile));
@@ -41,6 +103,7 @@ const App: React.FC = () => {
   // App Auto-Update State
   const [availableUpdate, setAvailableUpdate] = useState<AppUpdateInfo | null>(null);
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
+  const [currentAppVersion, setCurrentAppVersion] = useState('');
   
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
@@ -247,43 +310,71 @@ const App: React.FC = () => {
 
   // Check for Remote App Updates (Firestore Realtime + Multi-Endpoint Fallbacks)
   useEffect(() => {
-    // 1. Realtime Firestore update listener (bypasses all CORS and CDN caching issues)
-    const unsubAppVersion = onSnapshot(doc(db, "ajustes", "app_version"), (docSnap) => {
-      if (docSnap.exists()) {
-        const info = docSnap.data() as AppUpdateInfo;
-        if (info && Number(info.versionCode) > CURRENT_VERSION_CODE) {
+    if (Capacitor.getPlatform() !== 'android') return;
+
+    let isActive = true;
+    let unsubscribeFromAppVersion: (() => void) | undefined;
+
+    const checkForUpdates = async () => {
+      let installedVersion: string;
+      let installedVersionCode: number | null;
+      try {
+        const appInfo = await CapApp.getInfo();
+        installedVersion = appInfo.version;
+        installedVersionCode = parseVersionCode(appInfo.build);
+      } catch (error) {
+        console.warn('Could not read the installed app version:', error);
+        return;
+      }
+
+      if (!isActive) return;
+      setCurrentAppVersion(installedVersion);
+
+      const considerUpdate = (info: AppUpdateInfo, clearWhenCurrent = false) => {
+        if (!isActive || !info) return;
+        if (hasNewerAppVersion(info, installedVersion, installedVersionCode)) {
           setAvailableUpdate(info);
           setIsUpdateModalOpen(true);
+        } else if (clearWhenCurrent) {
+          setAvailableUpdate(null);
+          setIsUpdateModalOpen(false);
         }
-      }
-    }, (err) => {
-      console.log("Firestore app_version listener note:", err);
-    });
+      };
 
-    // 2. HTTP endpoints fallback
-    const checkEndpoints = async () => {
+      // Realtime Firestore update listener (bypasses CORS and CDN caching issues).
+      unsubscribeFromAppVersion = onSnapshot(doc(db, 'ajustes', 'app_version'), (docSnap) => {
+        if (docSnap.exists()) considerUpdate(docSnap.data() as AppUpdateInfo, true);
+      }, (error) => {
+        console.log('Firestore app_version listener note:', error);
+      });
+
+      // HTTP endpoint fallbacks.
       const endpoints = [
         `https://sneakers-spicy-db.web.app/version.json?t=${Date.now()}`,
-        `https://raw.githubusercontent.com/sneakersspicy03-svg/sneakersspicy/app-mobile/public/version.json?t=${Date.now()}`
+        `https://raw.githubusercontent.com/sneakersspicy03-svg/sneakersspicy/app-mobile/public/version.json?t=${Date.now()}`,
       ];
       for (const url of endpoints) {
         try {
-          const res = await fetch(url, { cache: 'no-store' });
-          if (res.ok) {
-            const info: AppUpdateInfo = await res.json();
-            if (info && Number(info.versionCode) > CURRENT_VERSION_CODE) {
-              setAvailableUpdate(info);
-              setIsUpdateModalOpen(true);
+          const response = await fetch(url, { cache: 'no-store' });
+          if (!isActive) return;
+          if (response.ok) {
+            const info: AppUpdateInfo = await response.json();
+            if (info && hasNewerAppVersion(info, installedVersion, installedVersionCode)) {
+              considerUpdate(info);
               break;
             }
           }
-        } catch (e) {}
+        } catch (error) {
+          console.log('App version endpoint unavailable:', error);
+        }
       }
     };
-    checkEndpoints();
+
+    void checkForUpdates();
 
     return () => {
-      unsubAppVersion();
+      isActive = false;
+      unsubscribeFromAppVersion?.();
     };
   }, []);
 
@@ -1135,7 +1226,7 @@ const App: React.FC = () => {
       <AppUpdateModal 
         isOpen={isUpdateModalOpen}
         updateInfo={availableUpdate}
-        currentVersion={CURRENT_APP_VERSION}
+        currentVersion={currentAppVersion}
         onClose={() => setIsUpdateModalOpen(false)}
       />
 

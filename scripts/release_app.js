@@ -17,7 +17,6 @@ const firebaseConfig = {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
-const APP_TSX = path.join(ROOT_DIR, 'components/App.tsx');
 const BUILD_GRADLE = path.join(ROOT_DIR, 'android/app/build.gradle');
 const VERSION_JSON = path.join(ROOT_DIR, 'public/version.json');
 const DIST_VERSION_JSON = path.join(ROOT_DIR, 'dist/version.json');
@@ -26,13 +25,13 @@ async function main() {
   const changelogArg = process.argv[2] || "Mejoras de rendimiento y correcciones de interfaz";
   console.log("🚀 Iniciando proceso automatizado de Release para Sneakers Spicy App...\n");
 
-  // 1. Leer versión actual de App.tsx
-  let appTsxContent = fs.readFileSync(APP_TSX, 'utf8');
-  const verMatch = appTsxContent.match(/CURRENT_APP_VERSION\s*=\s*"([^"]+)"/);
-  const codeMatch = appTsxContent.match(/CURRENT_VERSION_CODE\s*=\s*(\d+)/);
+  // 1. Leer la versión actual de Android
+  let gradleContent = fs.readFileSync(BUILD_GRADLE, 'utf8');
+  const verMatch = gradleContent.match(/versionName\s+"([^"]+)"/);
+  const codeMatch = gradleContent.match(/versionCode\s+(\d+)/);
 
   if (!verMatch || !codeMatch) {
-    throw new Error("No se pudo detectar CURRENT_APP_VERSION o CURRENT_VERSION_CODE en App.tsx");
+    throw new Error("No se pudo detectar versionName o versionCode en android/app/build.gradle");
   }
 
   const currentVersion = verMatch[1];
@@ -47,15 +46,7 @@ async function main() {
   console.log(`📦 Versión anterior: v${currentVersion} (código ${currentCode})`);
   console.log(`✨ Nueva versión:    v${nextVersion} (código ${nextCode})\n`);
 
-  // 2. Actualizar App.tsx
-  appTsxContent = appTsxContent
-    .replace(/CURRENT_APP_VERSION\s*=\s*"[^"]+"/, `CURRENT_APP_VERSION = "${nextVersion}"`)
-    .replace(/CURRENT_VERSION_CODE\s*=\s*\d+/, `CURRENT_VERSION_CODE = ${nextCode}`);
-  fs.writeFileSync(APP_TSX, appTsxContent, 'utf8');
-  console.log("✅ App.tsx actualizado.");
-
-  // 3. Actualizar android/app/build.gradle
-  let gradleContent = fs.readFileSync(BUILD_GRADLE, 'utf8');
+  // 2. Actualizar android/app/build.gradle
   gradleContent = gradleContent
     .replace(/versionCode\s+\d+/, `versionCode ${nextCode}`)
     .replace(/versionName\s+"[^"]+"/, `versionName "${nextVersion}"`);
